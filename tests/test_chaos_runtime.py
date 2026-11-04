@@ -97,14 +97,40 @@ int main()
     // F9 starts a forward-only blast, then the normal trajectory advances it.
     cEm front,behind;front.pos_94.z=500;behind.pos_94.z=-500;behind.emListIndex_3A0=1;
     manager.items={&front,&behind};config.bChaosEnabled=true;config.bChaosBowling=true;
+    config.iChaosLaunchMode=3;
     heldKeys=0;bio4::fireHeld=false;keyStates[VK_F9]=short(0x8000);
     clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
     keyStates[VK_F9]=0;
     clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(aiza::enemies.at(&front).flight.mode==1);
     assert(front.pos_94.y>0 && behind.pos_94.y==0);
     config.bChaosEnabled=false;
     clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
     assert(front.pos_94.y==0 && front.pos_94.z==500);
+    // Roulette changes actual production flights while preserving the configured mode.
+    config.bChaosEnabled=true;config.fChaosFlightDuration=.5f;config.fChaosLaunchCooldown=.2f;
+    unsigned seenStyles=0;
+    for(unsigned repeat=0;repeat<12;++repeat) {
+        aiza::ChaosRequestPulse();clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+        seenStyles|=1u<<aiza::enemies.at(&front).flight.mode;
+        for(unsigned frame=0;frame<6;++frame) {clockTick+=100;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();}
+    }
+    assert((seenStyles&(seenStyles-1))!=0 && config.iChaosLaunchMode==3);
+    // Native options cancel flights back to their known origin in the same world.
+    aiza::ChaosRequestPulse();clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(front.pos_94.y>0);globals.Rno0_20=6;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();assert(front.pos_94.y==0);
+    globals.Rno0_20=3;
+    // Native room reload with identical pointers must discard old flight origins.
+    aiza::ChaosRequestPulse();clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(front.pos_94.y>0);front.pos_94=Vec(333,444,555);globals.Rno0_20=2;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(front.pos_94.x==333 && front.pos_94.y==444);
+    globals.Rno0_20=3;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(front.pos_94.x==333 && front.pos_94.y==444);
+    config.bChaosEnabled=false;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
     heldKeys=uint64_t(KEY_BTN::KEY_KAMAE);bio4::fireHeld=true;
     // F6 is edge-triggered and only accepted in the game foreground.
     keyStates[VK_F6]=short(0x8000);

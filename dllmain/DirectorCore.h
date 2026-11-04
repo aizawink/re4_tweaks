@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace aiza
 {
@@ -61,6 +62,24 @@ inline unsigned WaveCount(int start,int growth,int wave)
 inline float WaveHPFactor(int wave,float growth)
 {
     return Bound(1+float(std::max<int64_t>(0,int64_t(wave)-1))*Bound(growth,0,2,.25f),1,15,1);
+}
+inline std::vector<uint64_t> WavePlan(const std::vector<uint64_t>& keys,unsigned count,uint32_t seed)
+{
+    std::vector<uint64_t> result;
+    if(keys.empty()) return result;
+    count=std::min(count,20u);result.reserve(count);Random random(seed);
+    while(result.size()<count) {
+        auto bag=keys;
+        for(unsigned i=unsigned(bag.size());i>1;--i) std::swap(bag[i-1],bag[random.Pick(i)]);
+        for(auto key:bag) {result.push_back(key);if(result.size()==count) break;}
+    }
+    return result;
+}
+inline int RouletteMode(int configured,uint32_t seed,unsigned id,unsigned index,unsigned launch)
+{
+    if(configured!=3) return std::clamp(configured,0,2);
+    Random random(MixSeed(MixSeed(MixSeed(seed,id),index),launch));
+    return int(random.Pick(3));
 }
 inline bool FrontCone(Point origin, Point point,float yaw,float radius)
 {

@@ -1,4 +1,4 @@
-# Referensi implementasi Aiza Chaos v3
+# Referensi implementasi Aiza Chaos v4
 
 Referensi di bawah dipakai untuk membaca alur dan format. Implementasi Director
 ditulis untuk fork UHD ini; alamat GameCube, signature baru yang belum diperiksa,
@@ -13,7 +13,7 @@ dan kode pemuatan modul dari platform lain tidak disalin menjadi hook PC.
 | [christianmateus/RE4_Enemy_Editor — Enemy.cs](https://github.com/christianmateus/RE4_Enemy_Editor/blob/master/Enemy.cs) | Entri serialized memisahkan subtype, animation, sight, equipment, weapon, HP dan posisi | Replacement mempertahankan byte sight serta routine/lifecycle; hanya penampilan dari template teramati yang dipinjam |
 | [JADERLINK/Re4QuadNewAge](https://github.com/JADERLINK/Re4QuadNewAge) | Editor enemy/ESL menampilkan properti terpisah; berguna untuk cross-check format | Referensi pendukung, bukan loader model atau sumber alamat runtime |
 | [emoose/re4-research — RE4_ESL.bt](https://github.com/emoose/re4-research/blob/master/file-formats/RE4_ESL.bt) | Dokumentasi format ESL | Cross-check struktur data terhadap SDK fork; game tetap menentukan resource yang tersedia |
-| [adonis-singh/re4 — read.cpp](https://github.com/adonis-singh/re4/blob/9b76ff003081d6ece8b838453fb8310743a972c7/src/game/read.cpp) | Pemilihan/pemuatan resource musuh terpisah dari pembuatan actor | Alasan v3 membatasi template pada room aktif; belum ada loader lintas room yang terverifikasi untuk UHD |
+| [adonis-singh/re4 — read.cpp](https://github.com/adonis-singh/re4/blob/9b76ff003081d6ece8b838453fb8310743a972c7/src/game/read.cpp) | Pemilihan/pemuatan resource musuh terpisah dari pembuatan actor | Alasan v4 membatasi template pada room aktif; belum ada loader lintas room yang terverifikasi untuk UHD |
 | [adonis-singh/re4 — character.py](https://github.com/adonis-singh/re4/blob/9b76ff003081d6ece8b838453fb8310743a972c7/tools/motion/character.py) dan [simbol em10](https://github.com/adonis-singh/re4/blob/9b76ff003081d6ece8b838453fb8310743a972c7/config/G4BE08/modules/em10/symbols.txt) | Ada routine kick khusus; state player-action bukan bukti kick tunggal | F9 adalah blast manual. Auto Bowling diberi label inference eksperimental; belum mengklaim hook kick native UHD |
 
 ## Yang benar-benar dibuktikan pengujian
@@ -47,3 +47,22 @@ pengguna. Belum ada tes gameplay langsung di lingkungan ini.
   kamera, bukan raycast bidikan.
 
 Lihat [AIZA_CHAOS.md](AIZA_CHAOS.md) untuk menu, kontrol dan urutan tes gameplay.
+
+## Lanjutan v4 — 4 November 2026
+
+Pencarian `EmReadSearch` kembali menunjukkan alur pemuatan pada referensi
+GameCube. Hasil tersebut belum memberikan integrasi loader UHD yang dapat
+diverifikasi, sehingga v4 tetap tidak mengklaim spawn model lintas chapter.
+
+Penambahan v4 memakai data yang sudah diketahui: titik posisi Leon yang
+ditandai manual, descriptor native yang tersedia, seed untuk shuffled bag dan
+Roulette, serta enum `GLOBAL_WK::Routine0` pada SDK UHD fork ini. Tidak ada
+alamat memori atau signature hook baru. Reload dideteksi dari transisi fase
+Init/StageInit/RoomInit/Doordemo selain identitas pointer/room. Options bukan
+room load dan tidak membuang kepemilikan actor tambahan.
+
+Harness produksi diperluas untuk menguji parameter batch yang tidak berubah,
+8 titik, penolakan hasil native yang model/descriptor-nya belum sesuai,
+perlindungan actor existing, pool mixed wave yang tidak berubah setelah Start,
+pembatalan saat pause, reload pada alamat yang sama, dan Roulette pada lintasan
+nyata kode produksi. Ini tetap belum menggantikan tes gameplay executable UHD.

@@ -26,6 +26,19 @@ int main()
     assert(aiza::WaveCount(INT_MAX,INT_MAX,INT_MAX)==20);
     assert(aiza::WaveCount(3,2,INT_MIN)==3);
     assert(aiza::WaveHPFactor(INT_MAX,2)==15 && aiza::WaveHPFactor(INT_MIN,2)==1);
+    const auto plan=aiza::WavePlan({11,22,33},8,12345);
+    assert(plan==aiza::WavePlan({11,22,33},8,12345) && plan.size()==8);
+    assert(plan[0]!=plan[1] && plan[1]!=plan[2] && plan[0]!=plan[2]);
+    assert(plan[3]!=plan[4] && plan[4]!=plan[5] && plan[3]!=plan[5]);
+    assert(aiza::WavePlan({},10,1).empty());
+    assert(aiza::WavePlan({1},UINT_MAX,1).size()==20);
+    unsigned seen=0;
+    for(unsigned launch=0;launch<30;++launch) {
+        const auto style=aiza::RouletteMode(3,12345,0x15,60,launch);
+        assert(style>=0 && style<=2 && style==aiza::RouletteMode(3,12345,0x15,60,launch));
+        seen|=1u<<style;
+    }
+    assert(seen==7 && aiza::RouletteMode(1,1,1,1,1)==1);
     assert(aiza::FrontCone({0,0,0},{0,0,500},0,1200));
     assert(!aiza::FrontCone({0,0,0},{0,0,-500},0,1200));
     assert(!aiza::FrontCone({0,0,0},{0,1000,500},0,1200));

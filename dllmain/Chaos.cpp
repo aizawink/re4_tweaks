@@ -38,7 +38,7 @@ struct Rate
 };
 struct Enemy
 {
-    unsigned id=0, index=255;
+    unsigned id=0, index=255, launches=0;
     uint32_t guid=0;
     int hpBefore=0;
     float cooldown=0;
@@ -53,10 +53,12 @@ struct Scene
     cEmMgr* manager=nullptr;
     void* array=nullptr;
     void* room=nullptr;
+    uint16_t roomNumber=0;
+    uint8_t routine=255;
     bool operator==(const Scene& other) const
     {
         return globals==other.globals && player==other.player && manager==other.manager &&
-            array==other.array && room==other.room;
+            array==other.array && room==other.room && roomNumber==other.roomNumber && routine==other.routine;
     }
 };
 Scene scene;
@@ -84,7 +86,13 @@ Scene CurrentScene()
     Scene result;
     result.globals=GlobalPtr(); result.player=PlayerPtr(); result.manager=EmMgrPtr();
     if (result.manager) result.array=result.manager->m_Array_4;
-    if (result.globals) result.room=result.globals->pRoom_40;
+    if (result.globals) {
+        result.room=result.globals->pRoom_40;result.routine=result.globals->Rno0_20;
+        // Native options suspend the same world: allow normal flight cancellation.
+        // Loading routines instead invalidate identities without restoring old positions.
+        if(result.routine==uint8_t(GLOBAL_WK::Routine0::Option)) result.routine=uint8_t(GLOBAL_WK::Routine0::MainLoop);
+    }
+    if (RoomData) result.roomNumber=RoomData->m_RoomNo_E;
     return result;
 }
 bool Supported(cEm& em)
@@ -97,7 +105,8 @@ bool Blocked(const Scene& s)
     if (!s.globals || !s.player || !s.manager || !s.array || !s.player->IsValid() || s.player->hp_324<=0)
         return true;
     auto* g=s.globals;
-    return FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_EVENT)) ||
+    return g->Rno0_20!=uint8_t(GLOBAL_WK::Routine0::MainLoop) ||
+        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_EVENT)) ||
         FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_MOVIE_ON)) ||
         FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_MOVIE2_ON)) ||
         FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_SUB_SCRN)) ||
@@ -150,11 +159,14 @@ unsigned ActiveFlights()
 void Launch(cEm* actor, Enemy& state, Point player, const char* reason, int mode=-1)
 {
     if (state.flight.active || state.cooldown>0 || ActiveFlights()>=16) return;
-    state.flight.Start(Read(actor), player, mode<0 ? DirectorFlightMode(re4t::cfg->iChaosLaunchMode) : mode,
+    const int configured=mode<0 ? DirectorFlightMode(re4t::cfg->iChaosLaunchMode) : mode;
+    const unsigned token=state.index==255 ? state.guid : state.index;
+    const int style=RouletteMode(configured,uint32_t(re4t::cfg->iDirectorSeed),state.id,token,state.launches++);
+    state.flight.Start(Read(actor), player, style,
         re4t::cfg->fChaosLaunchHeight, re4t::cfg->fChaosFlightDuration, re4t::cfg->fChaosLaunchSpread);
     state.cooldown=Bound(re4t::cfg->fChaosLaunchCooldown, 0.2f, 5, 0.7f);
     spd::log()->info("[Aiza Chaos] Launch {} ESL {} id {:02X} mode {}",
-        reason, state.index, state.id, re4t::cfg->iChaosLaunchMode);
+        reason, state.index, state.id, style);
 }
 }
 
@@ -231,7 +243,7 @@ void ChaosBeforeUpdate()
 
     for (auto& em : *current.manager)
     {
-        if (!em.IsValid()) continue;
+        if (!em.IsValid() || em.r_no_0_FC==uint8_t(cEm::Routine0::Init)) continue;
         const float directorSpeed=DirectorEliteSpeed(&em);
         if (!Supported(em) && !DirectorOwns(&em) && directorSpeed==1) continue;
         auto& state=enemies[&em];
@@ -317,7 +329,7 @@ void ChaosDrawOverlay()
 {
     if (!re4t::cfg || !re4t::cfg->bChaosShowHUD) return;
     char text[256];
-    std::snprintf(text, sizeof(text), "AIZA CHAOS %s | F6 ON/OFF | F7 Shockwave | F9 Bowling\nRun %.1fx | Fire %.1fx | Enemy %.1fx | Flying %u/16",
+    std::snprintf(text, sizeof(text), "AIZA CHAOS v4 %s | F6 ON/OFF | F7 Shockwave | F9 Bowling\nRun %.1fx | Fire %.1fx | Enemy %.1fx | Flying %u/16",
         re4t::cfg->bChaosEnabled ? "ON" : "OFF",
         re4t::cfg->bChaosEnabled && re4t::cfg->bChaosFastRun ? re4t::cfg->fChaosRunSpeed : 1,
         re4t::cfg->bChaosEnabled && re4t::cfg->bChaosFastFire ? re4t::cfg->fChaosFireSpeed : 1,

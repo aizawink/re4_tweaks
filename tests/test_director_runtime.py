@@ -16,17 +16,22 @@ native = r'''
 std::array<cEm10,80> pool;
 unsigned nativeCalls=0,nextGuid=1000,forgotten=0;
 bool nativeFail=false;
+int nativeFault=0;
 namespace aiza {
 void ChaosForgetActor(cEm*) {++forgotten;}
 bool DirectorNativeSpawnAvailable() {return true;}
 cEm* DirectorNativeSpawn(EM_LIST* data) {
     ++nativeCalls;if(nativeFail) return nullptr;
+    if(nativeFault==4) return &pool[0];
     for(auto& actor:pool) if(!actor.valid) {
         actor=cEm10();actor.guid_F8=nextGuid++;
         actor.id_100=uint8_t(data->id_1);actor.type_101=uint8_t(data->type_2);
         actor.flag_3D0=data->flag_4;actor.characterNum_3D8=uint8_t(data->Character_B);
         actor.hp_324=actor.hp_max_326=data->hp_8;actor.emListIndex_3A0=255;
         actor.pos_94=Vec(float(data->s_pos_C.x)*10,float(data->s_pos_C.y)*10,float(data->s_pos_C.z)*10);
+        if(nativeFault==1) actor.pModelInfo_15C=nullptr;
+        if(nativeFault==2) actor.type_101^=1;
+        if(nativeFault==3) actor.r_no_0_FC=0;
         return &actor;
     }return nullptr;
 }
@@ -52,6 +57,16 @@ void NativeWitness(unsigned slot,unsigned index,uint8_t id,uint8_t type,uint32_t
 unsigned OwnedAlive() {
     unsigned count=0;for(auto& actor:pool) if(actor.valid && actor.hp_324>0 && aiza::DirectorOwns(&actor)) ++count;
     return count;
+}
+void ResetScenario() {
+    config=Config();config.bChaosEnabled=true;nativeFault=0;nativeFail=false;
+    globals.flags_STATUS_0_501C[0]=globals.flags_STOP_0_170[0]=globals.Flags_SYSTEM_0_54[0]=0;
+    player=cPlayer();roomData.m_RoomNo_E=0x101;
+    globals.Rno0_20=2;Tick();
+    for(auto& actor:pool) actor.valid=false;
+    NativeWitness(0,60,0x15,4,0x10000020u);NativeWitness(1,61,0x15,0,0x05000020u);
+    globals.Rno0_20=3;Tick();
+    assert(aiza::DirectorSnapshot().coordinatesVerified);
 }
 int main() {
     for(auto& actor:pool) {actor.valid=false;manager.items.push_back(&actor);}
@@ -140,6 +155,73 @@ int main() {
     Tick();assert(aiza::DirectorSnapshot().epoch!=oldEpoch && !aiza::DirectorSnapshot().marked);
     assert(aiza::DirectorSnapshot().owned==0 && aiza::DirectorSnapshot().templates.empty());
     calls=nativeCalls;aiza::DirectorRequest(aiza::DirectorCommand::Spawn,oldEpoch,saw,3);Tick();assert(nativeCalls==calls);
+    // Snapshot batch parameters and cycle exact observed floor points, not invented offsets.
+    ResetScenario();player.pos_94=Vec(100,20,300);Command(aiza::DirectorCommand::MarkPoint);
+    player.pos_94=Vec(400,50,600);Command(aiza::DirectorCommand::AddPoint);
+    assert(aiza::DirectorSnapshot().points==2);
+    config.iDirectorSpawnHP=6000;config.fDirectorSpawnScale=1.5f;config.fDirectorSpawnSpeed=2;
+    Command(aiza::DirectorCommand::Spawn,saw,3);
+    config.iDirectorSpawnHP=100;config.fDirectorSpawnScale=.5f;config.fDirectorSpawnSpeed=.2f;
+    Tick();Tick();
+    assert(pool[2].pos_94.x==100 && pool[3].pos_94.x==400 && pool[4].pos_94.x==100);
+    for(unsigned i=2;i<5;++i) {
+        assert(pool[i].hp_324==6000 && pool[i].scale_AC.x==1.5f && aiza::DirectorEliteSpeed(&pool[i])==2);
+    }
+    for(unsigned i=0;i<7;++i) Command(aiza::DirectorCommand::AddPoint);
+    assert(aiza::DirectorSnapshot().points==8);
+    player.pos_94.x=NAN;Command(aiza::DirectorCommand::MarkPoint);
+    assert(aiza::DirectorSnapshot().points==8);player.pos_94.x=400;
+    Command(aiza::DirectorCommand::Spawn,saw,3);const auto retained=aiza::DirectorSnapshot().owned;
+    Command(aiza::DirectorCommand::ClearPoints);
+    assert(!aiza::DirectorSnapshot().marked && aiza::DirectorSnapshot().queued==0 && aiza::DirectorSnapshot().owned==retained);
+    // Reject partially initialized/wrong-template results, retaining only new objects for Clear.
+    for(int fault=1;fault<=4;++fault) {
+        ResetScenario();Command(aiza::DirectorCommand::MarkPoint);nativeFault=fault;
+        Command(aiza::DirectorCommand::Spawn,saw,3);state=aiza::DirectorSnapshot();
+        assert(state.queued==0 && state.status.find("Spawn failed:")==0);
+        assert(state.owned==(fault==4 ? 0u : 1u));
+        if(fault!=4) assert(pool[2].scale_AC.x==1 && aiza::DirectorEliteSpeed(&pool[2])==1);
+        nativeFault=0;Command(aiza::DirectorCommand::ClearOwned);assert(pool[0].valid && pool[1].valid);
+    }
+    // Mixed waves use each frozen humanoid template before repeating, excluding heavy models.
+    ResetScenario();config.bDirectorHeavyTemplates=true;NativeWitness(70,62,0x2b,0,0);Tick();
+    config.bDirectorMixedWaves=true;config.iDirectorWaveStart=4;config.iDirectorWaveGrowth=0;
+    config.iDirectorWaveLimit=2;config.fDirectorWaveDelay=0;
+    Command(aiza::DirectorCommand::MarkPoint);Command(aiza::DirectorCommand::StartWaves);
+    Tick();Tick();Tick();unsigned sawCount=0,plainCount=0;
+    for(auto& actor:pool) if(aiza::DirectorOwns(&actor)) {
+        assert(actor.id_100==0x15);if(actor.type_101==4) ++sawCount;else ++plainCount;
+    }
+    assert(sawCount==2 && plainCount==2 && aiza::DirectorSnapshot().waveAlive==4);
+    // Later config/catalog additions do not change the pool selected on Start.
+    config.bDirectorMixedWaves=false;config.iDirectorSeed=98765;NativeWitness(71,63,0x16,0,0);
+    for(auto& actor:pool) if(aiza::DirectorOwns(&actor)) actor.hp_324=0;
+    Tick();Tick();for(unsigned i=0;i<4;++i) Tick();
+    assert(aiza::DirectorSnapshot().wave==2 && aiza::DirectorSnapshot().waveAlive==4);
+    for(auto& actor:pool) if(aiza::DirectorOwns(&actor) && actor.hp_324>0) assert(actor.id_100==0x15);
+    // Master OFF cancels requests/jobs during pause, so ON cannot resurrect old commands.
+    ResetScenario();Command(aiza::DirectorCommand::MarkPoint);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN),true);
+    aiza::DirectorRequest(aiza::DirectorCommand::Spawn,aiza::DirectorSnapshot().epoch,saw,3);Tick();
+    config.bChaosEnabled=false;Tick();config.bChaosEnabled=true;
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN),false);
+    calls=nativeCalls;Tick();assert(nativeCalls==calls);
+    Command(aiza::DirectorCommand::Spawn,saw,3);assert(aiza::DirectorSnapshot().queued==2);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN),true);
+    config.bChaosEnabled=false;Tick();assert(aiza::DirectorSnapshot().queued==0);
+    // Same-room reload invalidates the epoch even when every pointer/room number is unchanged.
+    ResetScenario();Command(aiza::DirectorCommand::MarkPoint);auto beforeReload=aiza::DirectorSnapshot();
+    aiza::DirectorRequest(aiza::DirectorCommand::Spawn,beforeReload.epoch,saw,3);
+    globals.Rno0_20=2;Tick();state=aiza::DirectorSnapshot();
+    assert(state.epoch!=beforeReload.epoch && !state.marked && !state.coordinatesVerified && state.templates.empty());
+    calls=nativeCalls;
+    for(auto& actor:pool) actor.valid=false;
+    NativeWitness(0,60,0x15,4,0x10000020u);globals.Rno0_20=3;Tick();
+    assert(aiza::DirectorSnapshot().coordinatesVerified && nativeCalls==calls && aiza::DirectorSnapshot().owned==0);
+    // Native options suspend this world; they are not a room load.
+    Command(aiza::DirectorCommand::MarkPoint);auto beforeOptions=aiza::DirectorSnapshot();
+    globals.Rno0_20=6;Tick();assert(aiza::DirectorSnapshot().epoch==beforeOptions.epoch && aiza::DirectorSnapshot().marked);
+    globals.Rno0_20=3;Tick();assert(aiza::DirectorSnapshot().epoch==beforeOptions.epoch);
     std::cout << "Production Director spawn, waves, replacement, ownership, failure and room changes: PASS\n";
 }
 '''

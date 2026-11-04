@@ -410,6 +410,7 @@ void ReadSettingsIni(std::wstring ini_path, setType type)
         re4t::cfg->fDirectorEliteHP=ini.getFloat("AIZA_DIRECTOR", "EliteHP", re4t::cfg->fDirectorEliteHP);
         re4t::cfg->fDirectorEliteScale=ini.getFloat("AIZA_DIRECTOR", "EliteScale", re4t::cfg->fDirectorEliteScale);
         re4t::cfg->fDirectorEliteSpeed=ini.getFloat("AIZA_DIRECTOR", "EliteSpeed", re4t::cfg->fDirectorEliteSpeed);
+        re4t::cfg->bDirectorMixedWaves=ini.getBool("AIZA_DIRECTOR", "MixedWaves", re4t::cfg->bDirectorMixedWaves);
         re4t::cfg->iDirectorWaveStart=ini.getInt("AIZA_DIRECTOR", "WaveStart", re4t::cfg->iDirectorWaveStart);
         re4t::cfg->iDirectorWaveGrowth=ini.getInt("AIZA_DIRECTOR", "WaveGrowth", re4t::cfg->iDirectorWaveGrowth);
         re4t::cfg->iDirectorWaveLimit=ini.getInt("AIZA_DIRECTOR", "WaveLimit", re4t::cfg->iDirectorWaveLimit);
@@ -467,7 +468,7 @@ void ReadSettingsIni(std::wstring ini_path, setType type)
         re4t::cfg->fChaosLaunchSpread = aiza::Bound(re4t::cfg->fChaosLaunchSpread, 0.0f, 4000.0f, 1200.0f);
         re4t::cfg->fChaosLaunchCooldown = aiza::Bound(re4t::cfg->fChaosLaunchCooldown, 0.2f, 5.0f, 0.7f);
         re4t::cfg->fChaosPulseRadius = aiza::Bound(re4t::cfg->fChaosPulseRadius, 200.0f, 6000.0f, 2500.0f);
-        re4t::cfg->iChaosLaunchMode = std::clamp(re4t::cfg->iChaosLaunchMode, 0, 2);
+        re4t::cfg->iChaosLaunchMode = std::clamp(re4t::cfg->iChaosLaunchMode, 0, 3);
 
         re4t::cfg->bTrainerVillageSizeChaos = ini.getBool("AIZA_CHAOS", "VillageSizeChaos", re4t::cfg->bTrainerVillageSizeChaos);
         re4t::cfg->fTrainerVillageSizeMin = aiza::ClampVillageScale(ini.getFloat("AIZA_CHAOS", "VillageSizeMin", re4t::cfg->fTrainerVillageSizeMin));
@@ -918,6 +919,7 @@ void re4t_cfg::WriteSettings(bool trainerOnly)
         ini.setFloat("AIZA_DIRECTOR", "EliteHP", re4t::cfg->fDirectorEliteHP);
         ini.setFloat("AIZA_DIRECTOR", "EliteScale", re4t::cfg->fDirectorEliteScale);
         ini.setFloat("AIZA_DIRECTOR", "EliteSpeed", re4t::cfg->fDirectorEliteSpeed);
+        ini.setBool("AIZA_DIRECTOR", "MixedWaves", re4t::cfg->bDirectorMixedWaves);
         ini.setInt("AIZA_DIRECTOR", "WaveStart", re4t::cfg->iDirectorWaveStart);
         ini.setInt("AIZA_DIRECTOR", "WaveGrowth", re4t::cfg->iDirectorWaveGrowth);
         ini.setInt("AIZA_DIRECTOR", "WaveLimit", re4t::cfg->iDirectorWaveLimit);

@@ -1,7 +1,45 @@
-# Aiza Chaos v3 — spawn, encounter, dan efek absurd
+# Aiza Chaos v4 — Roulette, titik spawn, dan gelombang campuran
 
 Dibangun dari fork asli re4_tweaks. Semua efek yang mengubah gameplay mulai OFF. Source mod eksperimen
 lama tidak ditimpa atau dicampur secara otomatis.
+
+## Baru di v4
+
+- **Roulette Mayhem**: preset keempat, peluncuran Rocket/Boomerang/Tornado
+  berganti tiap launch, mixed wave siap dipilih, dan elite 35%. Preset tidak
+  langsung menambahkan musuh: tandai titik lalu Start di Director.
+- **Hingga 8 titik spawn**: Mark mengganti daftar dengan posisi Leon saat
+  perintah diproses. Add menambahkan posisi lain; berdiri di lantai kosong,
+  klik Add, lalu tutup menu untuk memprosesnya. Spawn bergiliran memakai posisi
+  yang benar-benar ditandai, termasuk Y; tidak menyebar koordinat di lantai
+  yang tingginya belum diketahui. Lebih sedikit titik daripada musuh berarti
+  titik akan dipakai ulang. Clear points juga membatalkan antrean dan wave,
+  tetapi tidak menghapus actor yang sudah dibuat.
+- **Mixed waves**: aktifkan Mix available humanoid templates. Pool template
+  yang tersedia dan seed ditangkap pada Start; setiap isi pool diacak dan
+  dipakai sebelum diulang. Bila hanya ada satu template, hasilnya tetap satu
+  jenis. Heavy memakai mode template terpilih. Ubah pilihan/seed lalu Stop dan
+  Start ulang untuk mengganti pool. Ketersediaan model tetap diperiksa sebelum
+  antrean dan sebelum tiap native spawn; tidak ada fallback ID tak dikenal.
+- **Parameter antrean konsisten**: HP absolut (termasuk faktor wave), ukuran,
+  speed dan titik disalin saat batch diterima. Menggeser slider setelah itu
+  memengaruhi batch berikutnya. Pengaturan elite tetap mengikuti saat actor
+  baru diproses; matikan elite untuk membandingkan nilai spawn saja.
+- **Pemeriksaan native lebih ketat**: GUID baru saja tidak cukup. ID, type,
+  character, equipment, indeks event, state init serta model harus sesuai.
+  Objek hasil yang belum cocok tetap dilacak untuk Clear, tetapi antrean
+  berhenti dan ukuran/speed tambahan tidak diterapkan.
+- **Reload dan OFF**: masuk fase room load membuang titik/katalog/ownership
+  lama walaupun pointer dan nomor room sama. Katalog serta bukti koordinat
+  yang ditemukan selama room init tetap tersedia ketika gameplay dimulai.
+  Menu Options native menjeda dunia yang sama dan mempertahankan titik serta
+  ownership. Master OFF mencabut permintaan/antrean spawn pada update yang
+  berjalan, termasuk ketika gameplay sedang pause, sehingga ON tidak
+  menjalankan perintah lama.
+
+HUD dan judul Trainer menampilkan **v4**. Paket menyertakan panduan ini,
+referensi, dan `AIZA_BUILD.txt` berisi commit checkout untuk memeriksa versi DLL.
+Dokumen di root paket tidak perlu disalin untuk menjalankan game.
 
 ## Mulai cepat
 
@@ -12,7 +50,7 @@ lama tidak ditimpa atau dicampur secara otomatis.
 3. Ekstrak isi artifact ke `Bin32` (DLL, INI, dan folder `re4_tweaks`). Jika
    memakai INI lama, opsi yang belum ada akan menggunakan default OFF.
 4. Buka F1, aktifkan Trainer bila belum aktif. Masuk Trainer → Overrides,
-   cari **Aiza Chaos**, lalu klik salah satu preset.
+   cari **Aiza Chaos v4**, lalu klik salah satu preset.
 5. Masuk ulang desa untuk HP/ukuran baru. Tes pertama pada checkpoint yang sama.
 
 ## Kontrol dan preset
@@ -52,6 +90,8 @@ Pelontar punya pengaturan tinggi 200–30000 unit, durasi 0.5–8 detik, sebaran
 Musuh tidak diluncurkan lagi saat masih terbang. Animasi native tetap berjalan;
 ini bukan ragdoll fisik baru. Gerak buatan tidak melakukan sweep collision
 sepanjang lintasan, sehingga musuh bisa melewati geometri saat terbang.
+Roulette memilih salah satu dari ketiga gaya pada setiap peluncuran (hit/F7).
+Event Rocket/Tornado berkala mengambil prioritas; F9 tetap Boomerang.
 Ketiga gaya kembali ke titik peluncuran yang diketahui; tidak menebak tinggi
 lantai pada koordinat lain. F6 OFF juga mengembalikan penerbangan aktif.
 
@@ -73,7 +113,7 @@ mendapat injeksi BRRRT. Pemakaian Matilda tetap mengikuti opsi burst aslinya.
 
 ## Director: spawn, penggantian, dan gelombang
 
-Buka F1 → Trainer → Overrides → **Aiza Director - Enemies & Encounters**.
+Buka F1 → Trainer → Overrides → **Aiza Director v4 - Enemies & Encounters**.
 Aktifkan Chaos master. Tombol hanya mengantrekan perintah: tutup menu agar
 native gameplay berjalan dan perintah diproses. Status/log membedakan antrean,
 keberhasilan native creator, dan kegagalan. Jangan menganggap tombol terklik
@@ -114,7 +154,7 @@ musuh lintas area, dan model witness tidak menjamin semua resource/animasi
 sudah cocok. Gagal membuat objek menghentikan antrean, bukan menulis flag
 weapon/behavior acak.
 
-**Wave arena** memakai titik dan template terpilih. Jumlah awal 1–20, tambahan
+**Wave arena** memakai titik tersimpan serta template terpilih atau mixed pool v4. Jumlah awal 1–20, tambahan
 0–10 per wave (tetap maksimum 20 per wave), 1–50 wave, jeda 0–20 detik, dan
 pertumbuhan HP 0–2x per wave (faktor maksimum 15x, HP tetap int16 positif).
 Hanya musuh tambahan kelompok wave berjalan yang dihitung; musuh native
@@ -213,6 +253,9 @@ Tes otomatis memeriksa:
   beserta lifecycle, wave/HP growth, model witness, elite sekali per GUID,
   event pause dan request kedaluwarsa.
 - Seed, identitas template, batas koordinat/int overflow wave dan cone Bowling.
+- v4: siklus 8 titik, snapshot parameter batch, mixed bag dan pool yang dikunci,
+  hasil native salah/belum siap, master OFF saat pause, reload memakai pointer
+  yang sama, perbedaan Options vs room init, serta Roulette pada runtime produksi.
 - Bit fire sintetis dicabut setelah scheduler sambil mempertahankan bit lain
   dan input Fire asli pengguna.
 
@@ -225,7 +268,7 @@ Urutan tes gameplay:
 1. Preset BRRRT Content, masuk ulang desa; tahan Run dan periksa kecepatan.
 2. Aim + Fire handgun; cek peluru, laju tembak dan musuh yang masih punya HP.
 3. F7; cek sampai 16 musuh terangkat dan kembali ke titik awal.
-4. Ubah gaya ke Rocket lalu Tornado; coba F6 OFF di tengah penerbangan.
+4. Ubah gaya ke Rocket, Tornado lalu Roulette; coba F6 OFF di tengah penerbangan.
 5. Masuk inventory/keluar area saat efek berjalan; cek tidak ada flight lama
    diterapkan ke musuh baru. Matikan master dan muat ulang untuk baseline.
 6. Dengan master ON, pilih template tersedia, tandai titik, tutup F1 agar

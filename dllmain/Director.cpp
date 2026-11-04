@@ -21,7 +21,7 @@ struct Template {EM_LIST data{};std::string label;};
 struct Owned {uint32_t guid=0;unsigned wave=0,serial=0;float speed=1;};
 struct Elite {uint32_t guid=0;float speed=1;};
 struct Request {DirectorCommand command;uint64_t epoch,key;int count;};
-struct Job {uint64_t key=0;unsigned wave=0;float hpFactor=1;Point point;};
+struct Job {uint64_t key=0;unsigned wave=0;Point point;int16_t hp=5000;float scale=1,speed=1;};
 struct Patch {unsigned index=0;char id=0,type=0,character=0;uint32_t flags=0;EM_LIST applied{};};
 std::mutex viewMutex,requestMutex;
 DirectorView view;
@@ -39,8 +39,12 @@ void* currentRoom=nullptr;
 cPlayer* currentPlayer=nullptr;
 unsigned room=0,serial=0,wave=0;
 uint64_t epoch=0,waveTemplate=0;
-Point marker;
-bool marked=false,verified=false,waves=false,waveSpawning=false,creating=false;
+std::vector<Point> markers;
+std::vector<uint64_t> waveTemplates;
+unsigned markerCursor=0;
+uint32_t waveSeed=0;
+uint8_t lastRoutine=255;
+bool waveMixed=false,verified=false,waves=false,waveSpawning=false,creating=false;
 bool seedReady=false;
 float waveWait=-1,timedClock=0;
 int timedEvent=-1,lastSeed=0;
@@ -49,23 +53,36 @@ ULONGLONG previousTick=0,nextSpawnTick=0;
 std::string status="Enter gameplay to discover native templates.";
 
 Point Position(cEm* actor) {return {actor->pos_94.x,actor->pos_94.y,actor->pos_94.z};}
+bool LoadRoutine(uint8_t routine)
+{
+    return routine==uint8_t(GLOBAL_WK::Routine0::Init) || routine==uint8_t(GLOBAL_WK::Routine0::StageInit) ||
+        routine==uint8_t(GLOBAL_WK::Routine0::RoomInit) || routine==uint8_t(GLOBAL_WK::Routine0::Doordemo);
+}
+bool EnteringLoad()
+{
+    auto* g=GlobalPtr();
+    return g && LoadRoutine(g->Rno0_20) && !LoadRoutine(lastRoutine);
+}
 bool SameScene()
 {
     auto* g=GlobalPtr();auto* m=EmMgrPtr();
-    return g==currentGlobal && m==currentManager && PlayerPtr()==currentPlayer &&
+    return !EnteringLoad() && g==currentGlobal && m==currentManager && PlayerPtr()==currentPlayer &&
         (m ? m->m_Array_4 : nullptr)==currentArray && (g ? g->pRoom_40 : nullptr)==currentRoom &&
         (RoomData ? unsigned(RoomData->m_RoomNo_E) : 0)==room;
 }
 void SyncScene()
 {
-    if (SameScene()) return;
+    if (SameScene()) {lastRoutine=GlobalPtr() ? GlobalPtr()->Rno0_20 : 255;return;}
     // A new room owns the memory now. Never restore an old ESL snapshot into it.
     catalog.clear();owned.clear();elites.clear();replaced.clear();patches.clear();jobs.clear();
-    marked=false;verified=false;waves=false;wave=0;serial=0;timedEvent=-1;timedClock=0;seedReady=false;
+    markers.clear();waveTemplates.clear();markerCursor=0;waveMixed=false;
+    verified=false;waves=false;wave=0;serial=0;timedEvent=-1;timedClock=0;seedReady=false;
+    waveSpawning=false;waveWait=-1;nextSpawnTick=0;
     ++epoch;currentGlobal=GlobalPtr();currentManager=EmMgrPtr();currentPlayer=PlayerPtr();
     currentArray=currentManager ? currentManager->m_Array_4 : nullptr;
     currentRoom=currentGlobal ? currentGlobal->pRoom_40 : nullptr;
     room=RoomData ? unsigned(RoomData->m_RoomNo_E) : 0;
+    lastRoutine=currentGlobal ? currentGlobal->Rno0_20 : 255;
     status="Room changed. Native templates will be rediscovered; mark a new point.";
 }
 bool Gameplay()
@@ -97,7 +114,7 @@ bool Matches(const cEm& em,const EM_LIST& data)
 }
 bool Witness(const Template& entry)
 {
-    if(!currentManager) return false;
+    if(!currentManager || !CatalogTarget(uint8_t(entry.data.id_1),re4t::cfg->bDirectorHeavyTemplates)) return false;
     for(auto& actor:*currentManager)
         if(actor.IsValid() && actor.r_no_0_FC!=uint8_t(cEm::Routine0::Init) &&
             actor.pModelInfo_15C && actor.nParts_102>0 && Matches(actor,entry.data)) return true;
@@ -157,6 +174,7 @@ unsigned OwnedAlive(unsigned group=0)
 void ClearOwned()
 {
     if(!currentManager) return;
+    unsigned attached=0;
     std::vector<Identity> remove;
     for(auto& actor:*currentManager) {
         auto it=owned.find(&actor);
@@ -166,12 +184,12 @@ void ClearOwned()
     for(auto identity:remove) {
         auto* actor=identity.pointer;
         if(!DirectorLiveActor(actor) || actor->guid_F8!=identity.guid) continue;
-        if(actor->pEmCatch_3C0 || (currentPlayer && currentPlayer->m_pEm_558==actor)) continue;
+        if(actor->pEmCatch_3C0 || (currentPlayer && currentPlayer->m_pEm_558==actor)) {++attached;continue;}
         ChaosForgetActor(actor);elites.erase(actor);owned.erase(actor);
         currentManager->destroy(actor);
     }
     jobs.clear();waves=false;waveSpawning=false;
-    SetStatus(owned.empty() ? "Additional enemies removed. Native enemies were not selected." : "Some additional actors are attached to another actor. Release the grab/action, then clear again.");
+    SetStatus(!attached ? "Additional enemies removed. Native enemies were not selected." : "Some additional actors are attached to another actor. Release the grab/action, then clear again.");
 }
 void StopWaves(const char* reason)
 {
@@ -181,13 +199,26 @@ void StopWaves(const char* reason)
 }
 bool Queue(uint64_t key,unsigned count,unsigned group,float hpFactor)
 {
-    auto it=catalog.find(key);
-    if(!marked) {SetStatus("Spawn failed: mark a spawn point while standing on the floor first.");return false;}
+    if(markers.empty()) {SetStatus("Spawn failed: mark a spawn point while standing on the floor first.");return false;}
     if(!verified) {SetStatus("Spawn failed: waiting for native ESL coordinate verification. Reload this room once.");return false;}
-    if(it==catalog.end() || !Witness(it->second)) {SetStatus("Spawn failed: selected native template is not available in this room.");return false;}
     if(!DirectorNativeSpawnAvailable()) {SetStatus("Spawn failed: native spawn hook is not available.");return false;}
     if(owned.size()+jobs.size()+count>24) {SetStatus("Spawn failed: 24 additional-object limit. Clear additional enemies first.");return false;}
-    for(unsigned i=0;i<count;++i) jobs.push_back({key,group,hpFactor,marker});
+    const auto plan=group && waveMixed ? WavePlan(waveTemplates,count,MixSeed(waveSeed,group)) : std::vector<uint64_t>(count,key);
+    if(plan.empty()) {SetStatus("Spawn failed: mixed waves need available native humanoid templates.");return false;}
+    // Validate the entire batch before committing jobs or consuming point order.
+    for(auto selected:plan) {
+        auto it=catalog.find(selected);
+        if(it==catalog.end() || !Witness(it->second)) {SetStatus("Spawn failed: a requested native template is no longer available in this room.");return false;}
+    }
+    std::deque<Job> batch;
+    for(unsigned i=0;i<plan.size();++i) {
+        const Point point=markers[(markerCursor+i)%markers.size()];int16_t x,y,z;
+        if(!EncodeESLPosition(point,x,y,z)) {SetStatus("Spawn failed: marked point is outside ESL coordinate range.");return false;}
+        batch.push_back({plan[i],group,point,ScaleEnemyHP(int16_t(std::clamp(re4t::cfg->iDirectorSpawnHP,100,32767)),hpFactor),
+            Bound(re4t::cfg->fDirectorSpawnScale,.5f,3,1),Bound(re4t::cfg->fDirectorSpawnSpeed,.2f,5,1)});
+    }
+    markerCursor=unsigned((markerCursor+plan.size())%markers.size());
+    jobs.insert(jobs.end(),batch.begin(),batch.end());
     SetStatus("Spawn queued: "+std::to_string(count)+". Native results will be checked.");return true;
 }
 bool Spawn(const Job& job)
@@ -197,7 +228,7 @@ bool Spawn(const Job& job)
     EM_LIST data=it->second.data;
     int16_t x,y,z;
     if(!EncodeESLPosition(job.point,x,y,z)) {SetStatus("Spawn failed: marked position is outside ESL coordinate range.");return false;}
-    data.s_pos_C={x,y,z};data.hp_8=int16_t(std::clamp(re4t::cfg->iDirectorSpawnHP,100,32767));
+    data.s_pos_C={x,y,z};data.hp_8=job.hp;
     data.be_flag_0=EM_BE_FLAG_ALIVE;
     data.percentageMotionSpeed_1C=data.percentageScale_1E=0;
     std::unordered_set<uint32_t> existing;
@@ -205,13 +236,14 @@ bool Spawn(const Job& job)
     creating=true;cEm* result=DirectorNativeSpawn(&data);creating=false;
     if(!DirectorLiveActor(result) || existing.count(result->guid_F8))
     {SetStatus("Spawn failed: native creator returned no new compatible object (pool/resource failure).");return false;}
-    owned[result]={result->guid_F8,job.wave,++serial,Bound(re4t::cfg->fDirectorSpawnSpeed,.2f,5,1)};ChaosForgetActor(result);
-    if(result->id_100!=uint8_t(data.id_1))
-    {SetStatus("Spawn failed: native creator returned a different ID; object tracked for Clear, no extra scaling applied.");return false;}
+    owned[result]={result->guid_F8,job.wave,++serial,1};ChaosForgetActor(result);
+    if(!Matches(*result,data) || result->r_no_0_FC==uint8_t(cEm::Routine0::Init) ||
+        !result->pModelInfo_15C || !result->nParts_102 || result->emListIndex_3A0!=255)
+    {SetStatus("Spawn failed: native descriptor/model initialization did not match; object tracked for Clear, no extra scaling applied.");return false;}
     if(result->hp_324<=0) {SetStatus("Spawn failed: native initialization produced a dead object; stop and clear additional enemies.");return false;}
-    const int16_t hp=ScaleEnemyHP(data.hp_8,job.hpFactor);
-    result->hp_324=result->hp_max_326=hp;
-    const float scale=Bound(re4t::cfg->fDirectorSpawnScale,.5f,3,1);
+    owned[result].speed=job.speed;
+    result->hp_324=result->hp_max_326=job.hp;
+    const float scale=job.scale;
     result->scale_AC.x*=scale;result->scale_AC.y*=scale;result->scale_AC.z*=scale;
     if(CatalogHumanoid(result->id_100)) ((cEm10*)result)->Scale_498=result->scale_AC;
     ApplyElite(result,0x80000000u|serial);
@@ -220,7 +252,8 @@ bool Spawn(const Job& job)
 }
 void Publish()
 {
-    DirectorView next;next.epoch=epoch;next.marked=marked;next.coordinatesVerified=verified;
+    DirectorView next;next.epoch=epoch;next.marked=!markers.empty();next.points=unsigned(markers.size());next.coordinatesVerified=verified;
+    next.waveAlive=waves ? OwnedAlive(wave) : 0;
     next.replaced=unsigned(replaced.size());
     next.owned=unsigned(owned.size());next.alive=OwnedAlive();next.wave=wave;next.waves=waves;
     next.queued=unsigned(jobs.size());next.status=status;
@@ -342,6 +375,19 @@ void DirectorBeforeUpdate()
 {
     SyncScene();const auto now=GetTickCount64();
     const float dt=previousTick ? Bound(float(now-previousTick)/1000,0,.1f,0) : 0;previousTick=now;
+    if(!re4t::cfg->bChaosEnabled) {
+        bool cancelled=!jobs.empty();
+        if(waves) StopWaves("Waves stopped: Chaos master OFF.");
+        jobs.clear();timedEvent=-1;timedClock=0;
+        // OFF must cancel queued creation even while gameplay is paused.
+        std::lock_guard<std::mutex> lock(requestMutex);
+        for(auto it=requests.begin();it!=requests.end();) {
+            if(it->command!=DirectorCommand::ClearOwned && it->command!=DirectorCommand::StopWaves &&
+                it->command!=DirectorCommand::ClearPoints) {cancelled=true;it=requests.erase(it);}
+            else ++it;
+        }
+        if(cancelled) SetStatus("Queued creation cancelled: Chaos master OFF.");
+    }
     if(!Gameplay()) {DirectorRestorePending();Publish();return;}
     Discover();
     std::deque<Request> pending;{std::lock_guard<std::mutex> lock(requestMutex);pending.swap(requests);}
@@ -349,14 +395,25 @@ void DirectorBeforeUpdate()
         if(request.epoch!=epoch) {SetStatus("Request cancelled: the room changed. Select a current template again.");continue;}
         if(request.command==DirectorCommand::ClearOwned) {ClearOwned();continue;}
         if(request.command==DirectorCommand::StopWaves) {StopWaves("Waves stopped. Existing additional enemies remain until cleared/killed.");continue;}
+        if(request.command==DirectorCommand::ClearPoints) {
+            markers.clear();markerCursor=0;jobs.clear();StopWaves("Spawn points cleared. Queued creation and waves cancelled; existing actors remain.");continue;
+        }
         if(!re4t::cfg->bChaosEnabled) {SetStatus("Request ignored: turn Chaos master ON first.");continue;}
-        if(request.command==DirectorCommand::MarkPoint) {
-            marker=Position(currentPlayer);marked=Finite(marker);SetStatus("Spawn point marked at Leon's position. Move away before spawning.");
+        if(request.command==DirectorCommand::MarkPoint || request.command==DirectorCommand::AddPoint) {
+            const Point point=Position(currentPlayer);int16_t x,y,z;
+            if(!EncodeESLPosition(point,x,y,z)) {SetStatus("Point rejected: Leon's position is outside ESL coordinate range.");continue;}
+            if(request.command==DirectorCommand::MarkPoint) {markers.clear();markerCursor=0;}
+            if(markers.size()>=8) {SetStatus("Point limit reached: 8. Clear or replace points first.");continue;}
+            markers.push_back(point);SetStatus("Spawn point saved: "+std::to_string(markers.size())+"/8. Batches cycle through saved points; move away before spawning.");
         }
         if(request.command==DirectorCommand::Spawn) Queue(request.key,unsigned(std::clamp(request.count,1,5)),0,1);
         if(request.command==DirectorCommand::StartWaves) {
             if(waves) {SetStatus("Waves already running. Stop them before starting again.");continue;}
             if(!jobs.empty()) {SetStatus("Finish the current spawn queue before starting waves.");continue;}
+            waveMixed=re4t::cfg->bDirectorMixedWaves;waveTemplates.clear();
+            waveSeed=MixSeed(uint32_t(re4t::cfg->iDirectorSeed),room);
+            if(waveMixed) for(const auto& entry:catalog)
+                if(ReplacementHumanoid(uint8_t(entry.second.data.id_1)) && Witness(entry.second)) waveTemplates.push_back(entry.first);
             wave=1;waveTemplate=request.key;waveSpawning=true;waveWait=-1;
             waves=Queue(waveTemplate,WaveCount(re4t::cfg->iDirectorWaveStart,re4t::cfg->iDirectorWaveGrowth,1),1,1);
         }

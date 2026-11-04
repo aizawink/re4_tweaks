@@ -82,7 +82,7 @@ enum class KEY_BTN:uint64_t {KEY_FORWARD=1,KEY_BACK=2,KEY_LEFT=4,KEY_RIGHT=8,KEY
 struct RoomInfo {uint16_t m_RoomNo_E=0x101;} roomData;
 RoomInfo* RoomData=&roomData;
 struct GLOBAL_WK {
-    enum class Routine0:uint8_t {Init,StageInit,RoomInit,MainLoop};
+    enum class Routine0:uint8_t {Init,StageInit,RoomInit,MainLoop,Doordemo,Ending,Option};
     uint8_t Rno0_20=3;
     EM_LIST Em_list_5410[256];
     struct {struct {Vec Campos_0,Target_C=Vec(0,0,1000);} CamPoint_A4;} Camera_74;

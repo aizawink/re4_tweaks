@@ -270,6 +270,7 @@ public:
     int iDirectorSpawnHP = 5000;
     float fDirectorSpawnScale = 1.0f;
     float fDirectorSpawnSpeed = 1.0f;
+    bool bDirectorMixedWaves = false;
     bool bDirectorReplace = false;
     int iDirectorReplaceMode = 0;
     bool bDirectorElites = false;

@@ -36,6 +36,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $project 'settings/trainer_settings.ini') -Destination (Join-Path $modDir 'trainer.ini')
     Copy-Item -Path (Join-Path $project 'external/EnglishSubtitleData/Bin32/re4_tweaks/*') -Destination $modDir -Recurse -Force
     Copy-Item -Path (Join-Path $project 'dist/Bin32/re4_tweaks/*') -Destination $modDir -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $project 'docs/AIZA_CHAOS.md'), (Join-Path $project 'docs/RESEARCH_REFERENCES.md') -Destination $output
+    $sourceCommit = & git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not record source commit.' }
+    @('Aiza Chaos v4', "Checkout commit: $sourceCommit", 'Local build; includes any uncommitted working-tree changes.') | Set-Content -LiteralPath (Join-Path $output 'AIZA_BUILD.txt') -Encoding UTF8
     Write-Host "BUILD COMPLETE ($Toolset): $output" -ForegroundColor Green
     Write-Host 'Game files have not been changed. See docs/AIZA_CHAOS.md for installation and testing.'
 }

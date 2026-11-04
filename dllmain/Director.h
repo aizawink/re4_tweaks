@@ -11,11 +11,11 @@ struct DirectorView
 {
     uint64_t epoch=0;
     bool marked=false, coordinatesVerified=false, waves=false;
-    unsigned owned=0, alive=0, wave=0, queued=0, replaced=0;
+    unsigned owned=0, alive=0, wave=0, queued=0, replaced=0, points=0, waveAlive=0;
     std::string status, target, timedEvent;
     std::vector<DirectorTemplateView> templates;
 };
-enum class DirectorCommand {MarkPoint,Spawn,ClearOwned,StartWaves,StopWaves};
+enum class DirectorCommand {MarkPoint,Spawn,ClearOwned,StartWaves,StopWaves,AddPoint,ClearPoints};
 DirectorView DirectorSnapshot();
 void DirectorRequest(DirectorCommand command,uint64_t epoch,uint64_t key=0,int count=1);
 void DirectorBeforeUpdate();

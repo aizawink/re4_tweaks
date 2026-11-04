@@ -14,6 +14,7 @@
 #include "ChaosCore.h"
 #include "Chaos.h"
 #include "Director.h"
+#include "DirectorCore.h"
 #include <DirectXMath.h>
 
 int flagCategory = 0; // Flag editor category, matches with CategoryInfoIdx enum in Trainer.h
@@ -2185,7 +2186,7 @@ void Trainer_RenderUI(int columnCount)
             if ((OptionsFilter.PassFilter("Aiza Chaos speed BRRRT launch rocket tornado shockwave") && OptionsFilter.IsActive()) || !OptionsFilter.IsActive())
             {
                 ImGui_ColumnSwitch();
-                ImGui::TextWrapped("Aiza Chaos - Content Mode");
+                ImGui::TextWrapped("Aiza Chaos v4 - Content Mode");
                 ImGui_ItemSeparator();
                 auto* chaos=re4t::cfg;
                 chaos->HasUnsavedChanges |= ImGui::Checkbox("Chaos master (F6)", &chaos->bChaosEnabled);
@@ -2193,8 +2194,8 @@ void Trainer_RenderUI(int columnCount)
                 chaos->HasUnsavedChanges |= ImGui::Checkbox("Show Chaos HUD", &chaos->bChaosShowHUD);
 
                 // Presets are explicit actions, never enabled on first load.
-                static const char* presetNames[]={"BRRRT Content", "Space Program", "Tornado Party"};
-                for (int preset=0; preset<3; ++preset)
+                static const char* presetNames[]={"BRRRT Content", "Space Program", "Tornado Party", "Roulette Mayhem"};
+                for (int preset=0; preset<4; ++preset)
                 {
                     if (ImGui::Button(presetNames[preset]))
                     {
@@ -2216,6 +2217,13 @@ void Trainer_RenderUI(int columnCount)
                         chaos->fChaosLaunchCooldown=0.7f; chaos->fChaosPulseRadius=2500;
                         chaos->bTrainerVillageSizeChaos=true;
                         chaos->fTrainerVillageSizeMin=0.5f; chaos->fTrainerVillageSizeMax=2;
+                        if(preset==3) {
+                            chaos->bDirectorTimed=false;
+                            chaos->bDirectorMixedWaves=true;
+                            chaos->bDirectorElites=true;chaos->fDirectorEliteChance=35;
+                            chaos->fDirectorEliteHP=2;chaos->fDirectorEliteScale=1.5f;chaos->fDirectorEliteSpeed=1.5f;
+                            chaos->iDirectorSpawnHP=5000;chaos->fDirectorSpawnScale=1;chaos->fDirectorSpawnSpeed=1.5f;
+                        }
                         chaos->HasUnsavedChanges=true;
                     }
                 }
@@ -2246,7 +2254,7 @@ void Trainer_RenderUI(int columnCount)
                 ImGui::EndDisabled();
                 toggle("Launch enemies hit by shots", &chaos->bChaosLaunchShots);
                 toggle("Also launch El Gigante (experimental)", &chaos->bChaosIncludeHeavy);
-                const char* modes[]={"Rocket", "Boomerang", "Tornado"};
+                const char* modes[]={"Rocket", "Boomerang", "Tornado", "Roulette (random per launch)"};
                 chaos->HasUnsavedChanges |= ImGui::Combo("Flight style", &chaos->iChaosLaunchMode, modes, IM_ARRAYSIZE(modes));
                 slider("Launch height (game units)", &chaos->fChaosLaunchHeight, 200, 30000, "%.0f");
                 slider("Flight duration", &chaos->fChaosFlightDuration, 0.5f, 8, "%.1f sec");
@@ -2263,7 +2271,7 @@ void Trainer_RenderUI(int columnCount)
             if ((OptionsFilter.PassFilter("Aiza Director spawn replace waves elite seed bowling timed target") && OptionsFilter.IsActive()) || !OptionsFilter.IsActive())
             {
                 ImGui_ColumnSwitch();
-                ImGui::TextWrapped("Aiza Director - Enemies & Encounters");
+                ImGui::TextWrapped("Aiza Director v4 - Enemies & Encounters");
                 ImGui_ItemSeparator();
                 auto* cfg=re4t::cfg;
                 auto state=aiza::DirectorSnapshot();
@@ -2297,6 +2305,14 @@ void Trainer_RenderUI(int columnCount)
                     ImGui::BeginDisabled(!cfg->bChaosEnabled);
                     if(ImGui::Button("Mark Leon's current position as spawn point"))
                         aiza::DirectorRequest(aiza::DirectorCommand::MarkPoint,state.epoch);
+                    ImGui::Text("Saved spawn points: %u/8",state.points);
+                    ImGui::BeginDisabled(state.points>=8);
+                    if(ImGui::Button("Add Leon's position as another point"))
+                        aiza::DirectorRequest(aiza::DirectorCommand::AddPoint,state.epoch);
+                    ImGui::EndDisabled();
+                    if(ImGui::Button("Clear points and queued creation"))
+                        aiza::DirectorRequest(aiza::DirectorCommand::ClearPoints,state.epoch);
+                    ImGui::TextWrapped("Mark replaces the point list; Add appends a point. Batches cycle through these exact positions. Close this menu to process commands, then move away. Points reset when the room loads.");
                     ImGui::TextWrapped(state.marked ? "Point marked. Move away before spawning." : "Stand on a clear floor and mark a point first.");
                     ImGui::TextWrapped(state.coordinatesVerified ? "Native spawn coordinates verified." : "Waiting for coordinate verification from native initialization; reload this room if needed.");
                     cfg->HasUnsavedChanges |= ImGui::SliderInt("Additional enemy HP",&cfg->iDirectorSpawnHP,100,32767,"%d",ImGuiSliderFlags_AlwaysClamp);
@@ -2310,7 +2326,7 @@ void Trainer_RenderUI(int columnCount)
                     if(ImGui::Button("Spawn 5")) aiza::DirectorRequest(aiza::DirectorCommand::Spawn,state.epoch,cfg->uDirectorSelectedTemplate,5);
                     ImGui::EndDisabled();ImGui::EndDisabled();
                     if(ImGui::Button("Clear only additional enemies")) aiza::DirectorRequest(aiza::DirectorCommand::ClearOwned,state.epoch);
-                    ImGui::TextWrapped("Creation is staggered. The catalog requires a matching native model witness in this room. No arbitrary ID or asset loader is used.");
+                    ImGui::TextWrapped("Creation is staggered. Each accepted batch keeps its HP, size, speed and positions even if sliders change while it is queued. The catalog requires a matching native model in this room.");
                 }
                 if(ImGui::CollapsingHeader("Replace future normal spawns")) {
                     ImGui::Text("Observed replacements this room: %u",state.replaced);
@@ -2320,14 +2336,19 @@ void Trainer_RenderUI(int columnCount)
                     ImGui::TextWrapped("Only future ordinary humanoid ESL entries. Existing enemies and event routines are not replaced. Chainsaw mode waits for a compatible native template; it does not load missing models.");
                 }
                 if(ImGui::CollapsingHeader("Wave arena",ImGuiTreeNodeFlags_DefaultOpen)) {
-                    ImGui::Text("Wave: %u | %s",state.wave,state.waves ? "RUNNING" : "STOPPED");
+                    ImGui::Text("Wave: %u | %s | Current wave alive: %u",state.wave,state.waves ? "RUNNING" : "STOPPED",state.waveAlive);
+                    toggle("Mix available humanoid templates in waves",&cfg->bDirectorMixedWaves);
+                    bool mixedAvailable=false;
+                    for(const auto& entry:state.templates)
+                        if(entry.available && aiza::ReplacementHumanoid(unsigned(entry.key&255))) mixedAvailable=true;
+                    ImGui::TextWrapped("Mixed waves use a shuffled bag of currently available humanoid templates. The bag and seed are captured on Start; restart waves to change them. Heavy templates require selected-template mode.");
                     cfg->HasUnsavedChanges |= ImGui::SliderInt("First wave size",&cfg->iDirectorWaveStart,1,20);
                     cfg->HasUnsavedChanges |= ImGui::SliderInt("Extra enemies per wave",&cfg->iDirectorWaveGrowth,0,10);
                     cfg->HasUnsavedChanges |= ImGui::SliderInt("Number of waves",&cfg->iDirectorWaveLimit,1,50);
                     slider("Break between waves",&cfg->fDirectorWaveDelay,0,20,"%.1f sec");
                     slider("Extra HP factor per wave",&cfg->fDirectorWaveHPGrowth,0,2,"+%.2fx");
-                    ImGui::BeginDisabled(!cfg->bChaosEnabled || state.waves || !available || !state.marked || !state.coordinatesVerified);
-                    if(ImGui::Button("Start waves with selected template"))
+                    ImGui::BeginDisabled(!cfg->bChaosEnabled || state.waves || !(cfg->bDirectorMixedWaves ? mixedAvailable : available) || !state.marked || !state.coordinatesVerified);
+                    if(ImGui::Button("Start configured waves"))
                         aiza::DirectorRequest(aiza::DirectorCommand::StartWaves,state.epoch,cfg->uDirectorSelectedTemplate);
                     ImGui::EndDisabled();
                     if(ImGui::Button("Stop waves")) aiza::DirectorRequest(aiza::DirectorCommand::StopWaves,state.epoch);
