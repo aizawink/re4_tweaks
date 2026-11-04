@@ -32,6 +32,10 @@ cEm* DirectorNativeSpawn(EM_LIST* data) {
         if(nativeFault==1) actor.pModelInfo_15C=nullptr;
         if(nativeFault==2) actor.type_101^=1;
         if(nativeFault==3) actor.r_no_0_FC=0;
+        if(nativeFault==5 || nativeFault==6) {
+            globals.pRoom_40=reinterpret_cast<void*>(uintptr_t(globals.pRoom_40)+1);
+            if(nativeFault==6) DirectorObserveReady(&actor,data);
+        }
         return &actor;
     }return nullptr;
 }
@@ -222,6 +226,17 @@ int main() {
     Command(aiza::DirectorCommand::MarkPoint);auto beforeOptions=aiza::DirectorSnapshot();
     globals.Rno0_20=6;Tick();assert(aiza::DirectorSnapshot().epoch==beforeOptions.epoch && aiza::DirectorSnapshot().marked);
     globals.Rno0_20=3;Tick();assert(aiza::DirectorSnapshot().epoch==beforeOptions.epoch);
+    // A manager can exist while its backing array is unavailable during loading.
+    manager.m_Array_4=nullptr;globals.Rno0_20=2;Tick();
+    assert(!aiza::DirectorSnapshot().marked && aiza::DirectorSnapshot().templates.empty());
+    manager.m_Array_4=pool.data();
+    // Native init may change rooms directly or through a reentrant observation hook.
+    for(int fault:{5,6}) {
+        ResetScenario();Command(aiza::DirectorCommand::MarkPoint);nativeFault=fault;
+        Command(aiza::DirectorCommand::Spawn,saw,3);state=aiza::DirectorSnapshot();
+        assert(state.queued==0 && state.owned==0 && !state.marked);
+        assert(state.status=="Spawn cancelled: scene changed during native initialization.");
+    }
     std::cout << "Production Director spawn, waves, replacement, ownership, failure and room changes: PASS\n";
 }
 '''

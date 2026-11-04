@@ -71,7 +71,7 @@ struct cEmMgr {
         Iterator& operator++() { ++it;return *this; }
         bool operator!=(const Iterator& other) { return it!=other.it; }
     };
-    Iterator begin() { return {items.begin()}; }
+    Iterator begin() { assert(m_Array_4);return {items.begin()}; }
     Iterator end() { return {items.end()}; }
 } manager;
 enum class Flags_STATUS {STA_EVENT,STA_MOVIE_ON,STA_MOVIE2_ON,STA_SUB_SCRN,STA_DIEDEMO,STA_PL_BOAT,STA_PL_LADDER,STA_PL_ACTION};

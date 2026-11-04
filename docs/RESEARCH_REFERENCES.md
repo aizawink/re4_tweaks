@@ -66,3 +66,7 @@ Harness produksi diperluas untuk menguji parameter batch yang tidak berubah,
 perlindungan actor existing, pool mixed wave yang tidak berubah setelah Start,
 pembatalan saat pause, reload pada alamat yang sama, dan Roulette pada lintasan
 nyata kode produksi. Ini tetap belum menggantikan tes gameplay executable UHD.
+
+Pengaman akhir v4 juga diuji terhadap manager tanpa backing array, serta
+pergantian area di dalam native creator (termasuk callback yang masuk ulang).
+Iterator katalog dan hasil actor lama tidak dipakai setelah epoch berubah.

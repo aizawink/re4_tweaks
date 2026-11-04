@@ -29,6 +29,9 @@ lama tidak ditimpa atau dicampur secara otomatis.
   character, equipment, indeks event, state init serta model harus sesuai.
   Objek hasil yang belum cocok tetap dilacak untuk Clear, tetapi antrean
   berhenti dan ukuran/speed tambahan tidak diterapkan.
+- **Pengaman loading**: pool musuh yang belum tersedia dilewati. Bila native
+  initialization memicu pergantian area, hasil dan iterator room lama
+  dibatalkan sebelum ukuran/speed atau ownership diterapkan.
 - **Reload dan OFF**: masuk fase room load membuang titik/katalog/ownership
   lama walaupun pointer dan nomor room sama. Katalog serta bukti koordinat
   yang ditemukan selama room init tetap tersedia ketika gameplay dimulai.

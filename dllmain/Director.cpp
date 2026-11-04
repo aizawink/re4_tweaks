@@ -53,6 +53,10 @@ ULONGLONG previousTick=0,nextSpawnTick=0;
 std::string status="Enter gameplay to discover native templates.";
 
 Point Position(cEm* actor) {return {actor->pos_94.x,actor->pos_94.y,actor->pos_94.z};}
+bool PoolReady()
+{
+    return currentManager && currentManager->m_Array_4 && currentManager->m_nArray_8 && currentManager->m_blockSize_C;
+}
 bool LoadRoutine(uint8_t routine)
 {
     return routine==uint8_t(GLOBAL_WK::Routine0::Init) || routine==uint8_t(GLOBAL_WK::Routine0::StageInit) ||
@@ -88,7 +92,7 @@ void SyncScene()
 bool Gameplay()
 {
     auto* g=GlobalPtr();auto* p=PlayerPtr();
-    if(!g || !p || !EmMgrPtr() || !RoomData || !room || !p->IsValid() || p->hp_324<=0) return false;
+    if(!g || !p || !PoolReady() || !RoomData || !room || !p->IsValid() || p->hp_324<=0) return false;
     if(g->Rno0_20!=uint8_t(GLOBAL_WK::Routine0::MainLoop)) return false;
     return !FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT)) &&
         !FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_MOVIE_ON)) &&
@@ -114,7 +118,7 @@ bool Matches(const cEm& em,const EM_LIST& data)
 }
 bool Witness(const Template& entry)
 {
-    if(!currentManager || !CatalogTarget(uint8_t(entry.data.id_1),re4t::cfg->bDirectorHeavyTemplates)) return false;
+    if(!PoolReady() || !CatalogTarget(uint8_t(entry.data.id_1),re4t::cfg->bDirectorHeavyTemplates)) return false;
     for(auto& actor:*currentManager)
         if(actor.IsValid() && actor.r_no_0_FC!=uint8_t(cEm::Routine0::Init) &&
             actor.pModelInfo_15C && actor.nParts_102>0 && Matches(actor,entry.data)) return true;
@@ -138,7 +142,7 @@ void Register(cEm* actor,const EM_LIST* data)
 void ApplyElite(cEm* actor,unsigned token);
 void Discover()
 {
-    if(!currentGlobal || !currentManager) return;
+    if(!currentGlobal || !PoolReady()) return;
     for(auto& actor:*currentManager)
         if(actor.IsSpawnedByESL()) {
             Register(&actor,&currentGlobal->Em_list_5410[actor.emListIndex_3A0]);
@@ -164,7 +168,7 @@ void ApplyElite(cEm* actor,unsigned token)
 }
 unsigned OwnedAlive(unsigned group=0)
 {
-    unsigned count=0;if(!currentManager) return 0;
+    unsigned count=0;if(!PoolReady()) return 0;
     for(auto& actor:*currentManager) {
         auto it=owned.find(&actor);
         if(it!=owned.end() && it->second.guid==actor.guid_F8 && actor.IsValid() && actor.hp_324>0 &&
@@ -173,7 +177,7 @@ unsigned OwnedAlive(unsigned group=0)
 }
 void ClearOwned()
 {
-    if(!currentManager) return;
+    if(!PoolReady()) return;
     unsigned attached=0;
     std::vector<Identity> remove;
     for(auto& actor:*currentManager) {
@@ -233,7 +237,13 @@ bool Spawn(const Job& job)
     data.percentageMotionSpeed_1C=data.percentageScale_1E=0;
     std::unordered_set<uint32_t> existing;
     for(auto& actor:*currentManager) if(actor.IsValid()) existing.insert(actor.guid_F8);
+    const auto spawnEpoch=epoch;
     creating=true;cEm* result=DirectorNativeSpawn(&data);creating=false;
+    // Native initialization can itself enter a room transition. Do not keep
+    // catalog iterators, results or ownership from the scene we just left.
+    if(epoch!=spawnEpoch || !SameScene()) {
+        SyncScene();SetStatus("Spawn cancelled: scene changed during native initialization.");return false;
+    }
     if(!DirectorLiveActor(result) || existing.count(result->guid_F8))
     {SetStatus("Spawn failed: native creator returned no new compatible object (pool/resource failure).");return false;}
     owned[result]={result->guid_F8,job.wave,++serial,1};ChaosForgetActor(result);
@@ -262,7 +272,7 @@ void Publish()
         next.timedEvent=eventNames[timedEvent];
     for(auto& entry:catalog) next.templates.push_back({entry.first,entry.second.label,Witness(entry.second)});
     // Camera-cone candidate, not a raycast: obstacles can obscure this actor.
-    if(re4t::cfg->bDirectorTargetHUD && currentGlobal && currentPlayer && currentManager) {
+    if(re4t::cfg->bDirectorTargetHUD && currentGlobal && currentPlayer && PoolReady()) {
         const auto camera=currentGlobal->Camera_74.CamPoint_A4.Campos_0;
         const auto target=currentGlobal->Camera_74.CamPoint_A4.Target_C;
         float x=target.x-camera.x,y=target.y-camera.y,z=target.z-camera.z;
@@ -451,7 +461,7 @@ void DirectorAfterUpdate()
 {
     DirectorRestorePending();SyncScene();
     std::unordered_set<cEm*> present;
-    if(currentManager) for(auto& actor:*currentManager) if(actor.IsValid()) {
+    if(PoolReady()) for(auto& actor:*currentManager) if(actor.IsValid()) {
         present.insert(&actor);
         auto own=owned.find(&actor);if(own!=owned.end() && own->second.guid!=actor.guid_F8) owned.erase(own);
         auto elite=elites.find(&actor);if(elite!=elites.end() && elite->second.guid!=actor.guid_F8) elites.erase(elite);
