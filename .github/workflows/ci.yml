@@ -59,6 +59,9 @@ jobs:
         run: |
           cp -r ../external/EnglishSubtitleData/Bin32/re4_tweaks/ ./
           cp -r ../dist/Bin32/re4_tweaks/ ./
+          cp ../docs/AIZA_CHAOS.md ../docs/RESEARCH_REFERENCES.md ./
+          echo "Aiza Chaos v4" > AIZA_BUILD.txt
+          echo "Checkout commit: $GITHUB_SHA" >> AIZA_BUILD.txt
 
       - name: Upload ${{ matrix.build-type }}
         uses: actions/upload-artifact@v7
@@ -68,6 +71,9 @@ jobs:
             ${{ matrix.build-type }}/dinput8.dll
             ${{ matrix.build-type }}/dinput8.ini
             ${{ matrix.build-type }}/dinput8.pdb
+            ${{ matrix.build-type }}/AIZA_BUILD.txt
+            ${{ matrix.build-type }}/AIZA_CHAOS.md
+            ${{ matrix.build-type }}/RESEARCH_REFERENCES.md
           name: re4_tweaks_${{ steps.vars.outputs.type }}_${{ steps.vars.outputs.git_ref }}_${{ steps.vars.outputs.date }}
 
 permissions:
