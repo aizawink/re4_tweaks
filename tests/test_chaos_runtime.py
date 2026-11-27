@@ -10,7 +10,7 @@ source=(root/'dllmain/Chaos.cpp').read_text()
 source='namespace aiza'+source.split('namespace aiza',1)[1]
 settings=(root/'dllmain/Settings.h').read_text()
 fields=settings.split('// Aiza Chaos runtime; everything defaults to OFF.',1)[1].split('// TRAINER_HOTKEYS',1)[0]
-config='struct Config {'+fields+' bool HasUnsavedChanges=false; } config;\nnamespace re4t { Config* cfg=&config; }\n'
+config='struct Config {'+fields+' bool bTrainerPlayerSpeedOverride=false; bool HasUnsavedChanges=false; } config;\nnamespace re4t { Config* cfg=&config; }\n'
 scheduler=(root/'dllmain/Game.cpp').read_text().split('    aiza::ChaosBeforeUpdate();',1)[1].split('    aiza::ChaosAfterUpdate();',1)[0]
 scheduler='void RunScheduler() {\n    aiza::ChaosBeforeUpdate();'+scheduler+'    aiza::ChaosAfterUpdate();\n}\n'
 cases=r'''
@@ -27,8 +27,17 @@ int main()
     assert(player.Motion_1D8.Seq_speed_C0==8 && enemy.Motion_1D8.Seq_speed_C0==3);
     assert(FlagIsSet(globals.flags_DEBUG_0_60,0));
     aiza::ChaosAfterUpdate();
-    assert(player.Motion_1D8.Seq_speed_C0==1 && enemy.Motion_1D8.Seq_speed_C0==1);
+    assert(player.Motion_1D8.Seq_speed_C0==8 && enemy.Motion_1D8.Seq_speed_C0==3);
     assert(!FlagIsSet(globals.flags_DEBUG_0_60,0));
+    // Held rates must not compound and master OFF restores the native baseline.
+    for(int i=0;i<4;++i) {
+        clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+        assert(player.Motion_1D8.Seq_speed_C0==8 && enemy.Motion_1D8.Seq_speed_C0==3);
+    }
+    config.bChaosEnabled=false;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==1 && enemy.Motion_1D8.Seq_speed_C0==1);
+    config.bChaosEnabled=true;
     // An existing native infinite-ammo preference must survive Chaos.
     FlagSet(globals.flags_DEBUG_0_60,0,true);
     clockTick+=16; aiza::ChaosBeforeUpdate(); aiza::ChaosAfterUpdate();
@@ -37,8 +46,42 @@ int main()
     // Preserve native animation-rate changes made during the scheduler.
     clockTick+=16; aiza::ChaosBeforeUpdate();
     enemy.Motion_1D8.Seq_speed_C0=.5f;
-    aiza::ChaosAfterUpdate(); assert(enemy.Motion_1D8.Seq_speed_C0==.5f);
+    aiza::ChaosAfterUpdate(); assert(enemy.Motion_1D8.Seq_speed_C0==1.5f);
+    config.bChaosEnemySpeed=false;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(enemy.Motion_1D8.Seq_speed_C0==.5f);
     enemy.Motion_1D8.Seq_speed_C0=1;
+    // Optional walk mode and extreme speed bounds. Run-only mode must
+    // not modify walk, aim, contextual actions, or the native trainer override.
+    heldKeys=uint64_t(KEY_BTN::KEY_FORWARD);
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==1);
+    config.bChaosSpeedWalk=true;config.fChaosRunSpeed=100;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==50);
+    config.bTrainerPlayerSpeedOverride=true;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==1);
+    config.bTrainerPlayerSpeedOverride=false;
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_PL_ACTION),true);
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==1);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_PL_ACTION),false);
+    cEm salvador,merchantSpeed,scriptSpeed,grabSpeed;
+    salvador.id_100=0x20;salvador.emListIndex_3A0=255;
+    merchantSpeed.id_100=0x18;
+    scriptSpeed.sce_func_398=reinterpret_cast<void*>(1);
+    grabSpeed.pEmCatch_3C0=&enemy;
+    manager.items={&enemy,&salvador,&merchantSpeed,&scriptSpeed,&grabSpeed};
+    config.bChaosEnemySpeed=true;config.fChaosEnemySpeed=30;
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(salvador.Motion_1D8.Seq_speed_C0==30 && enemy.Motion_1D8.Seq_speed_C0==30);
+    assert(merchantSpeed.Motion_1D8.Seq_speed_C0==1 && scriptSpeed.Motion_1D8.Seq_speed_C0==1 && grabSpeed.Motion_1D8.Seq_speed_C0==1);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),true);
+    clockTick+=16;aiza::ChaosBeforeUpdate();aiza::ChaosAfterUpdate();
+    assert(player.Motion_1D8.Seq_speed_C0==1 && salvador.Motion_1D8.Seq_speed_C0==1);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),false);
+    manager.items={&enemy};config.fChaosRunSpeed=8;config.fChaosEnemySpeed=3;config.bChaosSpeedWalk=false;
     // Fire acceleration and trigger injection require a gun and aim+fire.
     heldKeys=uint64_t(KEY_BTN::KEY_KAMAE); bio4::fireHeld=true;
     config.bChaosFastFire=true; config.fChaosFireSpeed=12;

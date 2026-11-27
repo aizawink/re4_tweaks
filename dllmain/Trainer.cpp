@@ -2186,7 +2186,7 @@ void Trainer_RenderUI(int columnCount)
             if ((OptionsFilter.PassFilter("Aiza Chaos speed BRRRT launch rocket tornado shockwave") && OptionsFilter.IsActive()) || !OptionsFilter.IsActive())
             {
                 ImGui_ColumnSwitch();
-                ImGui::TextWrapped("Aiza Chaos v4 - Content Mode");
+                ImGui::TextWrapped("Aiza Chaos - Step 3 Speed & Fire");
                 ImGui_ItemSeparator();
                 auto* chaos=re4t::cfg;
                 chaos->HasUnsavedChanges |= ImGui::Checkbox("Chaos master (F6)", &chaos->bChaosEnabled);
@@ -2228,6 +2228,14 @@ void Trainer_RenderUI(int columnCount)
                     }
                 }
                 ImGui::TextWrapped("Presets activate Chaos. Thick HP and random size affect new spawns; reload the room to apply them.");
+                if (ImGui::Button("Speed Demon (Leon 25x / enemies 12x)"))
+                {
+                    chaos->bChaosEnabled=true;
+                    chaos->bChaosFastRun=true; chaos->bChaosSpeedWalk=true;
+                    chaos->fChaosRunSpeed=25;
+                    chaos->bChaosEnemySpeed=true; chaos->fChaosEnemySpeed=12;
+                    chaos->HasUnsavedChanges=true;
+                }
                 ImGui::BeginDisabled(!chaos->bChaosEnabled);
                 auto toggle=[&](const char* name, bool* value) {
                     chaos->HasUnsavedChanges |= ImGui::Checkbox(name, value);
@@ -2235,9 +2243,11 @@ void Trainer_RenderUI(int columnCount)
                 auto slider=[&](const char* name, float* value, float low, float high, const char* format) {
                     chaos->HasUnsavedChanges |= ImGui::SliderFloat(name, value, low, high, format, ImGuiSliderFlags_AlwaysClamp);
                 };
-                toggle("Fast run (hold Run + direction)", &chaos->bChaosFastRun);
+                toggle("Leon movement speed", &chaos->bChaosFastRun);
                 ImGui::BeginDisabled(!chaos->bChaosFastRun);
-                slider("Run multiplier", &chaos->fChaosRunSpeed, 1, 15, "%.1fx");
+                toggle("Also affect walking (direction without Run)", &chaos->bChaosSpeedWalk);
+                slider("Leon movement multiplier", &chaos->fChaosRunSpeed, 0.1f, 50, "%.1fx");
+                ImGui::TextWrapped("F6 OFF, release direction, aim, or contextual action releases the rate. Disable native Player Speed Override to use Aiza movement speed.");
                 ImGui::EndDisabled();
                 toggle("Auto Fire (hold Aim + Fire, normal speed)", &chaos->bChaosAutoFire);
                 toggle("BRRRT (hold Aim + Fire, accelerated)", &chaos->bChaosFastFire);
@@ -2246,9 +2256,10 @@ void Trainer_RenderUI(int columnCount)
                 ImGui::TextWrapped("Step 2: native handgun trigger hook, other guns use existing input path. Matilda retains native burst input. F2 log: [AIZA_STEP2].");
                 ImGui::EndDisabled();
                 toggle("Infinite ammo during Chaos", &chaos->bChaosInfiniteAmmo);
-                toggle("Fast enemy animations", &chaos->bChaosEnemySpeed);
+                toggle("Enemy movement / animation speed", &chaos->bChaosEnemySpeed);
                 ImGui::BeginDisabled(!chaos->bChaosEnemySpeed);
-                slider("Enemy animation multiplier", &chaos->fChaosEnemySpeed, 0.2f, 10, "%.1fx");
+                slider("Enemy animation multiplier", &chaos->fChaosEnemySpeed, 0.1f, 30, "%.1fx");
+                ImGui::TextWrapped("Stage 3 maintains native sequence rate without stacking multipliers. Extreme rates may skip native animation events. F2: [AIZA_STEP3].");
                 ImGui::EndDisabled();
                 toggle("Thick HP on new spawns", &chaos->bChaosThickHP);
                 ImGui::BeginDisabled(!chaos->bChaosThickHP);
