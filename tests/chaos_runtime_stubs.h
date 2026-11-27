@@ -50,6 +50,8 @@ public:
     struct { float Seq_speed_C0=1; } Motion_1D8;
     Vec pos_94, pos_old_110;
     cDmgInfo m_DmgInfo_328;
+    bool trans=true;
+    bool IsTransSet() { return trans; }
     bool IsValid() { return valid; }
     bool IsSpawnedByESL() { return valid && emListIndex_3A0!=255; }
     void matUpdate() {}

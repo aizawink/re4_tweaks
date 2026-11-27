@@ -95,32 +95,76 @@ Scene CurrentScene()
     if (RoomData) result.roomNumber=RoomData->m_RoomNo_E;
     return result;
 }
+// ESL index 255 means "not spawned by ESL", not "not an enemy".
+// Only accept initialized, visible, non-scripted whitelist humanoids on that path.
+// Do not enable flight for arbitrary cutscene objects or heavy/boss actors.
+bool NativeNonESLHumanoid(cEm& em)
+{
+    return em.IsValid() && !em.IsSpawnedByESL() && IsChaosTarget(em.id_100, false) &&
+        em.IsTransSet() && em.pModelInfo_15C && em.nParts_102>0 && !em.sce_func_398 &&
+        (em.r_no_0_FC==uint8_t(cEm::Routine0::Move) || em.r_no_0_FC==uint8_t(cEm::Routine0::Damage));
+}
 bool Supported(cEm& em)
 {
-    return (em.IsSpawnedByESL() || DirectorOwns(&em)) && IsChaosTarget(em.id_100, re4t::cfg->bChaosIncludeHeavy) &&
+    return em.IsValid() && (em.IsSpawnedByESL() || DirectorOwns(&em) || NativeNonESLHumanoid(em)) &&
+        IsChaosTarget(em.id_100, re4t::cfg->bChaosIncludeHeavy) &&
         em.r_no_0_FC!=uint8_t(cEm::Routine0::Init) && Finite(Read(&em));
 }
-bool Blocked(const Scene& s)
+const char* BlockReason(const Scene& s)
 {
-    if (!s.globals || !s.player || !s.manager || !s.array || !s.player->IsValid() || s.player->hp_324<=0)
-        return true;
+    if (!s.globals) return "no-global";
+    if (!s.player) return "no-player";
+    if (!s.manager || !s.array) return "no-enemy-pool";
+    if (!s.player->IsValid() || s.player->hp_324<=0) return "player-invalid-or-dead";
     auto* g=s.globals;
-    return g->Rno0_20!=uint8_t(GLOBAL_WK::Routine0::MainLoop) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_EVENT)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_MOVIE_ON)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_MOVIE2_ON)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_SUB_SCRN)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_DIEDEMO)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_PL_BOAT)) ||
-        FlagIsSet(g->flags_STATUS_0_501C, uint32_t(Flags_STATUS::STA_PL_LADDER)) ||
-        FlagIsSet(g->flags_STOP_0_170, uint32_t(Flags_STOP::SPF_PL)) ||
-        FlagIsSet(g->flags_STOP_0_170, uint32_t(Flags_STOP::SPF_EM)) ||
-        FlagIsSet(g->Flags_SYSTEM_0_54, uint32_t(Flags_SYSTEM::SYS_ROOMJUMP));
+    if (g->Rno0_20!=uint8_t(GLOBAL_WK::Routine0::MainLoop)) return "not-main-loop";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT))) return "STA_EVENT";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_MOVIE_ON))) return "STA_MOVIE_ON";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_MOVIE2_ON))) return "STA_MOVIE2_ON";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN))) return "STA_SUB_SCRN";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_DIEDEMO))) return "STA_DIEDEMO";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_PL_BOAT))) return "STA_PL_BOAT";
+    if (FlagIsSet(g->flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_PL_LADDER))) return "STA_PL_LADDER";
+    if (FlagIsSet(g->flags_STOP_0_170,uint32_t(Flags_STOP::SPF_PL))) return "SPF_PL";
+    if (FlagIsSet(g->flags_STOP_0_170,uint32_t(Flags_STOP::SPF_EM))) return "SPF_EM";
+    if (FlagIsSet(g->Flags_SYSTEM_0_54,uint32_t(Flags_SYSTEM::SYS_ROOMJUMP))) return "SYS_ROOMJUMP";
+    return nullptr;
+}
+bool Blocked(const Scene& s) { return BlockReason(s)!=nullptr; }
+
+// One read-only actor dump per F7 request, never a per-frame log flood.
+void PulseProbe(const Scene& s, const char* reason)
+{
+    spd::log()->info("[AIZA_STEP1] F7 room={:04X} master={} block={} routine={}",
+        unsigned(s.roomNumber), int(re4t::cfg->bChaosEnabled), reason ? reason : "none", unsigned(s.routine));
+    // During transitions the pool may not describe the current room.
+    if (!s.globals || !s.manager || !s.array || !s.player ||
+        s.globals->Rno0_20!=uint8_t(GLOBAL_WK::Routine0::MainLoop) ||
+        FlagIsSet(s.globals->Flags_SYSTEM_0_54,uint32_t(Flags_SYSTEM::SYS_ROOMJUMP))) return;
+    const Point player=Read(s.player);
+    const float radius=Bound(re4t::cfg->fChaosPulseRadius,200,6000,2500);
+    unsigned live=0, eligible=0, nearby=0, printed=0;
+    for (auto& em : *s.manager)
+    {
+        if (!em.IsValid()) continue;
+        ++live;
+        const Point p=Read(&em);
+        const bool supported=Supported(em);
+        const bool inRange=Finite(p) && Finite(player) && Distance2(p,player)<=radius*radius;
+        eligible+=supported && em.hp_324>0 ? 1u : 0u;
+        nearby+=supported && em.hp_324>0 && inRange ? 1u : 0u;
+        if (printed++<64)
+            spd::log()->info("[AIZA_STEP1] actor id={:02X} esl={} guid={:08X} hp={} routine={} trans={} script={} model={} supported={} range={} pos={:.1f},{:.1f},{:.1f}",
+                unsigned(em.id_100),unsigned(em.emListIndex_3A0),unsigned(em.guid_F8),int(em.hp_324),unsigned(em.r_no_0_FC),
+                int(em.IsTransSet()),int(em.sce_func_398!=nullptr),int(em.pModelInfo_15C!=nullptr),int(supported),int(inRange),p.x,p.y,p.z);
+    }
+    spd::log()->info("[AIZA_STEP1] scan live={} eligible={} nearby={} radius={:.0f} Leon={:.1f},{:.1f},{:.1f}",
+        live,eligible,nearby,radius,player.x,player.y,player.z);
 }
 void CancelCurrentFlights(const Scene& current)
 {
     // Enumerate the *current* manager before touching any previously held pointer.
-    if (current.manager && current==scene)
+    if (current.manager && current.array && current==scene)
         for (auto& em : *current.manager)
         {
             auto it=enemies.find(&em);
@@ -156,9 +200,9 @@ unsigned ActiveFlights()
     for (const auto& entry : enemies) count+=entry.second.flight.active ? 1u : 0u;
     return count;
 }
-void Launch(cEm* actor, Enemy& state, Point player, const char* reason, int mode=-1)
+bool Launch(cEm* actor, Enemy& state, Point player, const char* reason, int mode=-1)
 {
-    if (state.flight.active || state.cooldown>0 || ActiveFlights()>=16) return;
+    if (state.flight.active || state.cooldown>0 || ActiveFlights()>=16) return false;
     const int configured=mode<0 ? DirectorFlightMode(re4t::cfg->iChaosLaunchMode) : mode;
     const unsigned token=state.index==255 ? state.guid : state.index;
     const int style=RouletteMode(configured,uint32_t(re4t::cfg->iDirectorSeed),state.id,token,state.launches++);
@@ -167,6 +211,7 @@ void Launch(cEm* actor, Enemy& state, Point player, const char* reason, int mode
     state.cooldown=Bound(re4t::cfg->fChaosLaunchCooldown, 0.2f, 5, 0.7f);
     spd::log()->info("[Aiza Chaos] Launch {} ESL {} id {:02X} mode {}",
         reason, state.index, state.id, style);
+    return state.flight.active;
 }
 }
 
@@ -187,6 +232,12 @@ void ChaosBeforeUpdate()
 {
     wantsFire=false; activeFrame=false; weaponNo=-1; pulseThisFrame=false;
     if (!re4t::cfg) return;
+    static bool announced=false;
+    if (!announced)
+    {
+        announced=true;
+        spd::log()->info("[AIZA_STEP1] scheduler active: F7 shockwave diagnostic and guarded non-ESL humanoids");
+    }
     Hotkeys();
     DirectorBeforeUpdate();
     const auto now=GetTickCount64();
@@ -198,7 +249,9 @@ void ChaosBeforeUpdate()
         enemies.clear(); playerRate={}; ammoInjected=false; lastFireTick=0;
         flyingCount=0; scene=current;
     }
-    if (!re4t::cfg->bChaosEnabled || Blocked(current))
+    const char* block=BlockReason(current);
+    if (pulseRequest.load()) PulseProbe(current, re4t::cfg->bChaosEnabled ? block : "master-off");
+    if (!re4t::cfg->bChaosEnabled || block)
     {
         CancelCurrentFlights(current);
         pulseRequest=false; bowlingRequest=false;
@@ -280,6 +333,7 @@ void ChaosAfterUpdate()
     const Point player=Read(current.player);
     const float radius=Bound(re4t::cfg->fChaosPulseRadius, 200, 6000, 2500);
     bool meleeHit=false;
+    unsigned pulseCandidates=0, pulseLaunched=0;
     for (auto& em : *current.manager)
     {
         auto it=enemies.find(&em);
@@ -308,7 +362,10 @@ void ChaosAfterUpdate()
             FrontCone(player,Read(&em),current.player->ang_A0.y,900)) meleeHit=true;
         if (shotHit) Launch(&em, state, player, "shot");
         if (pulseThisFrame && em.hp_324>0 && Distance2(Read(&em), player)<=radius*radius)
-            Launch(&em, state, player, "F7 pulse");
+        {
+            ++pulseCandidates;
+            if (Launch(&em, state, player, "F7 pulse")) ++pulseLaunched;
+        }
         if (state.flight.active) Place(&em, state.flight.Step(deltaSeconds));
     }
     if(!blocked && re4t::cfg->bChaosBowling && (bowlingThisFrame || meleeHit))
@@ -322,7 +379,8 @@ void ChaosAfterUpdate()
         if (!present.count(it->first)) it=enemies.erase(it); else ++it;
     flyingCount=ActiveFlights();
     if (pulseThisFrame)
-        spd::log()->info("[Aiza Chaos] F7 pulse processed; {} flights active", flyingCount.load());
+        spd::log()->info("[AIZA_STEP1] F7 result candidates={} launched={} flights={} block={}",
+            pulseCandidates,pulseLaunched,flyingCount.load(),blocked ? "after-update" : "none");
 }
 
 void ChaosDrawOverlay()

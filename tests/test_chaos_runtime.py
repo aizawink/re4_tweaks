@@ -67,6 +67,22 @@ int main()
     FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN),true);
     clockTick+=16; aiza::ChaosBeforeUpdate(); aiza::ChaosAfterUpdate(); assert(enemy.pos_94.y==0);
     FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_SUB_SCRN),false);
+    // Native non-ESL humanoids may be valid ordinary gameplay targets.
+    cEm nativeGanado, scripted, noTransform, merchant;
+    nativeGanado.emListIndex_3A0=255;
+    scripted.emListIndex_3A0=255; scripted.sce_func_398=reinterpret_cast<void*>(1);
+    noTransform.emListIndex_3A0=255; noTransform.trans=false;
+    merchant.emListIndex_3A0=255; merchant.id_100=0x18;
+    manager.items={&nativeGanado,&scripted,&noTransform,&merchant};
+    aiza::ChaosRequestPulse();
+    clockTick+=16; aiza::ChaosBeforeUpdate(); aiza::ChaosAfterUpdate();
+    assert(nativeGanado.pos_94.y>0 && scripted.pos_94.y==0 && noTransform.pos_94.y==0 && merchant.pos_94.y==0);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),true);
+    aiza::ChaosRequestPulse();
+    clockTick+=16; aiza::ChaosBeforeUpdate(); aiza::ChaosAfterUpdate();
+    assert(nativeGanado.pos_94.y==0 && scripted.pos_94.y==0);
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),false);
+    manager.items={&enemy};
     // Slot reused mid-update: do not restore the old rate or position.
     clockTick+=16; aiza::ChaosBeforeUpdate();
     enemy.r_no_0_FC=0; aiza::ChaosOnSpawn(&enemy);
