@@ -67,6 +67,13 @@ Rate playerRate;
 std::atomic<bool> pulseRequest{false}, bowlingRequest{false};
 std::atomic<unsigned> flyingCount{0};
 bool wantsFire=false, pulseThisFrame=false, activeFrame=false, ammoInjected=false;
+// Track real native-check visits separately from requested synthetic input.
+bool rapidFireFrame=false;
+unsigned fireItem=0, nativeChecks=0, nativeRepeats=0, fireFrames=0, observedAmmoSpent=0;
+int ammoBefore=-1;
+ULONGLONG lastFireReport=0;
+bool fireSession=false, previousAim=false, previousHeld=false;
+unsigned previousFireItem=0;
 int weaponNo=-1;
 float deltaSeconds=0;
 ULONGLONG previousTick=0, lastFireTick=0;
@@ -228,9 +235,50 @@ void ChaosRequestPulse() { pulseRequest=true; }
 void ChaosRequestBowling() { bowlingRequest=true; }
 bool ChaosWantsFireTrigger() { return wantsFire; }
 
+namespace
+{
+int ReadEquippedAmmo(unsigned item)
+{
+    // SDK cItem::getAmmo is read-only. Match ID to avoid comparing switched weapons.
+    if (!ItemMgr || !ItemMgr->m_pWep_C || unsigned(ItemMgr->m_pWep_C->id_0)!=item) return -1;
+    return ItemMgr->m_pWep_C->getAmmo();
+}
+void FireReport(const char* reason)
+{
+    spd::log()->info("[AIZA_STEP2] {} item={} frames={} native_checks={} native_repeat={} ammo_consumed_observed={}",
+        reason,fireItem,fireFrames,nativeChecks,nativeRepeats,observedAmmoSpent);
+}
+void EndFireSession()
+{
+    if (fireSession) FireReport("stop");
+    fireSession=false; nativeChecks=0; nativeRepeats=0; fireFrames=0; observedAmmoSpent=0;
+    ammoBefore=-1; fireItem=0; lastFireReport=0;
+}
+}
+bool ChaosNativeHandgunTrigger(bool nativeTrigger)
+{
+    // This callback is active only inside our scheduler window, and cannot
+    // initiate firing merely because aim is held. Never alter Matilda input.
+    if (!activeFrame || !fireSession || !re4t::cfg || !re4t::cfg->bChaosEnabled ||
+        !wantsFire || fireItem==3 || !bio4::joyFireOn) return nativeTrigger;
+    ++nativeChecks;
+    if (nativeTrigger) return true;
+    const Scene current=CurrentScene();
+    if (!(current==scene) || Blocked(current) || !current.player->Wep_7D8 ||
+        !current.player->Wep_7D8->m_pWep_34 ||
+        unsigned(current.player->Wep_7D8->m_pWep_34->itemId_350)!=fireItem) return nativeTrigger;
+    const uint64_t keys=Key_btn_on();
+    if (!(keys&uint64_t(KEY_BTN::KEY_KAMAE)) ||
+        (!bio4::joyFireOn() && !(keys&uint64_t(KEY_BTN::KEY_FIRE)))) return nativeTrigger;
+    if (rapidFireFrame) current.player->Wep_7D8->m_ShotTimer_23=0;
+    if (++nativeRepeats==1)
+        spd::log()->info("[AIZA_STEP2] native wep02 accepted held-fire repeat item={}",fireItem);
+    return true;
+}
+
 void ChaosBeforeUpdate()
 {
-    wantsFire=false; activeFrame=false; weaponNo=-1; pulseThisFrame=false;
+    wantsFire=false; rapidFireFrame=false; activeFrame=false; weaponNo=-1; pulseThisFrame=false; ammoBefore=-1;
     if (!re4t::cfg) return;
     static bool announced=false;
     if (!announced)
@@ -246,6 +294,7 @@ void ChaosBeforeUpdate()
     const Scene current=CurrentScene();
     if (!(current==scene))
     {
+        EndFireSession();
         enemies.clear(); playerRate={}; ammoInjected=false; lastFireTick=0;
         flyingCount=0; scene=current;
     }
@@ -253,6 +302,8 @@ void ChaosBeforeUpdate()
     if (pulseRequest.load()) PulseProbe(current, re4t::cfg->bChaosEnabled ? block : "master-off");
     if (!re4t::cfg->bChaosEnabled || block)
     {
+        EndFireSession();
+        previousAim=false; previousHeld=false; previousFireItem=0;
         CancelCurrentFlights(current);
         pulseRequest=false; bowlingRequest=false;
         return;
@@ -263,7 +314,9 @@ void ChaosBeforeUpdate()
     auto* player=current.player;
     const uint64_t keys=Key_btn_on();
     const bool aiming=(keys&uint64_t(KEY_BTN::KEY_KAMAE))!=0;
-    const bool firing=aiming && bio4::joyFireOn && bio4::joyFireOn();
+    const bool nativeHeld=bio4::joyFireOn && bio4::joyFireOn();
+    const bool held=nativeHeld || (keys&uint64_t(KEY_BTN::KEY_FIRE))!=0;
+    const bool firing=aiming && held;
     unsigned item=0;
     if (player->Wep_7D8 && player->Wep_7D8->m_pWep_34)
         item=unsigned(player->Wep_7D8->m_pWep_34->itemId_350);
@@ -282,11 +335,33 @@ void ChaosBeforeUpdate()
     float speed=1;
     if (re4t::cfg->bChaosFastRun && running)
         speed=Bound(re4t::cfg->fChaosRunSpeed, 1, 15, 5);
-    if ((re4t::cfg->bChaosFastFire || DirectorFireFactor()>1) && firing && IsChaosGun(item))
+    const float directorFire=DirectorFireFactor();
+    const bool rapidEnabled=re4t::cfg->bChaosFastFire || directorFire>1;
+    const bool repeatEnabled=re4t::cfg->bChaosAutoFire || rapidEnabled;
+    if (repeatEnabled && (aiming!=previousAim || held!=previousHeld || item!=previousFireItem))
+        spd::log()->info("[AIZA_STEP2] input aim={} held={} native_held={} item={} supported={} rapid={}",
+            int(aiming),int(held),int(nativeHeld),item,int(IsChaosGun(item)),int(rapidEnabled));
+    previousAim=aiming; previousHeld=held; previousFireItem=item;
+    const bool eligible=repeatEnabled && firing && IsChaosGun(item) && player->Wep_7D8 && player->Wep_7D8->m_pWep_34;
+    if (fireSession && (!eligible || fireItem!=item)) EndFireSession();
+    if (eligible)
     {
-        speed=Bound((re4t::cfg->bChaosFastFire ? re4t::cfg->fChaosFireSpeed : 1)*DirectorFireFactor(), 1, 30, 12);
-        player->Wep_7D8->m_ShotTimer_23=0;
-        wantsFire=true;
+        if (!fireSession)
+        {
+            fireSession=true; fireItem=item; lastFireReport=now;
+            spd::log()->info("[AIZA_STEP2] start item={} timer={} auto={} rapid={} matilda_native={}",
+                item,unsigned(player->Wep_7D8->m_ShotTimer_23),int(re4t::cfg->bChaosAutoFire),int(rapidEnabled),int(item==3));
+        }
+        ++fireFrames;
+        ammoBefore=ReadEquippedAmmo(item);
+        // Preserve the native Matilda burst trigger implementation.
+        wantsFire=item!=3;
+        rapidFireFrame=rapidEnabled;
+        if (rapidFireFrame)
+        {
+            speed=Bound((re4t::cfg->bChaosFastFire ? re4t::cfg->fChaosFireSpeed : 1)*directorFire, 1, 30, 12);
+            player->Wep_7D8->m_ShotTimer_23=0;
+        }
     }
     playerRate={};
     if (speed!=1) playerRate.Apply(player, speed);
@@ -315,15 +390,29 @@ void ChaosAfterUpdate()
 {
     if (!activeFrame) return;
     activeFrame=false;
+    wantsFire=false;
+    rapidFireFrame=false;
     const Scene current=CurrentScene();
     if (!(current==scene))
     {
+        EndFireSession();
         enemies.clear(); playerRate={}; flyingCount=0;
         // Global work may survive a room change, so restore only our own flag.
         if (ammoInjected && current.globals==scene.globals && current.globals)
             FlagSet(current.globals->flags_DEBUG_0_60, uint32_t(Flags_DEBUG::DBG_INF_BULLET), false);
         ammoInjected=false;
         return;
+    }
+    if (fireSession)
+    {
+        const int after=ReadEquippedAmmo(fireItem);
+        if (ammoBefore>=0 && after>=0 && after<ammoBefore)
+            observedAmmoSpent+=unsigned(ammoBefore-after);
+        const auto now=GetTickCount64();
+        if (now-lastFireReport>=1000)
+        {
+            FireReport("active"); lastFireReport=now;
+        }
     }
     playerRate.Restore(current.player);
     if (ammoInjected) FlagSet(current.globals->flags_DEBUG_0_60, uint32_t(Flags_DEBUG::DBG_INF_BULLET), false);
@@ -387,7 +476,7 @@ void ChaosDrawOverlay()
 {
     if (!re4t::cfg || !re4t::cfg->bChaosShowHUD) return;
     char text[256];
-    std::snprintf(text, sizeof(text), "AIZA CHAOS v4 %s | F6 ON/OFF | F7 Shockwave | F9 Bowling\nRun %.1fx | Fire %.1fx | Enemy %.1fx | Flying %u/16",
+    std::snprintf(text, sizeof(text), "AIZA CHAOS STEP 2 %s | F6 ON/OFF | F7 Shockwave | F9 Bowling\nRun %.1fx | Fire %.1fx | Enemy %.1fx | Flying %u/16",
         re4t::cfg->bChaosEnabled ? "ON" : "OFF",
         re4t::cfg->bChaosEnabled && re4t::cfg->bChaosFastRun ? re4t::cfg->fChaosRunSpeed : 1,
         re4t::cfg->bChaosEnabled && re4t::cfg->bChaosFastFire ? re4t::cfg->fChaosFireSpeed : 1,

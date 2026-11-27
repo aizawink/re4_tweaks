@@ -49,6 +49,34 @@ int main()
     gun.itemId_350=1;
     clockTick+=16; aiza::ChaosBeforeUpdate();
     assert(!aiza::ChaosWantsFireTrigger()); aiza::ChaosAfterUpdate(); gun.itemId_350=35;
+    // Native handgun repeat: normal rate when auto-only, no fire on aim alone,
+    // preserve native input, and block synthetic fire after update / during event.
+    config.bChaosFastFire=false; config.bChaosAutoFire=true;
+    plWep.m_ShotTimer_23=15; heldKeys=uint64_t(KEY_BTN::KEY_KAMAE);
+    clockTick+=16; aiza::ChaosBeforeUpdate();
+    assert(aiza::ChaosWantsFireTrigger() && plWep.m_ShotTimer_23==15);
+    assert(aiza::ChaosNativeHandgunTrigger(false));
+    assert(aiza::ChaosNativeHandgunTrigger(true));
+    equippedItem.ammo-=1;
+    aiza::ChaosAfterUpdate();
+    assert(aiza::observedAmmoSpent==1 && !aiza::ChaosNativeHandgunTrigger(false));
+    bio4::fireHeld=false;
+    clockTick+=16; aiza::ChaosBeforeUpdate();
+    assert(!aiza::ChaosNativeHandgunTrigger(false)); aiza::ChaosAfterUpdate();
+    heldKeys|=uint64_t(KEY_BTN::KEY_FIRE);
+    clockTick+=16; aiza::ChaosBeforeUpdate();
+    assert(aiza::ChaosNativeHandgunTrigger(false)); aiza::ChaosAfterUpdate();
+    gun.itemId_350=3;
+    clockTick+=16; aiza::ChaosBeforeUpdate();
+    assert(!aiza::ChaosWantsFireTrigger() && !aiza::ChaosNativeHandgunTrigger(false));
+    aiza::ChaosAfterUpdate(); gun.itemId_350=35;
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),true);
+    clockTick+=16; aiza::ChaosBeforeUpdate();
+    assert(!aiza::ChaosWantsFireTrigger() && !aiza::ChaosNativeHandgunTrigger(false));
+    aiza::ChaosAfterUpdate();
+    FlagSet(globals.flags_STATUS_0_501C,uint32_t(Flags_STATUS::STA_EVENT),false);
+    config.bChaosAutoFire=false; config.bChaosFastFire=true;
+    heldKeys=uint64_t(KEY_BTN::KEY_KAMAE); bio4::fireHeld=true;
     // Persistent damage flags alone do not repeatedly launch enemies.
     config.bChaosLaunchShots=true; enemy.m_DmgInfo_328.m_Flag_4=1;
     clockTick+=16; aiza::ChaosBeforeUpdate(); aiza::ChaosAfterUpdate();

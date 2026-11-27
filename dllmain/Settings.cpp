@@ -444,6 +444,7 @@ void ReadSettingsIni(std::wstring ini_path, setType type)
         re4t::cfg->bChaosShowHUD = ini.getBool("AIZA_CHAOS", "ShowHUD", re4t::cfg->bChaosShowHUD);
         re4t::cfg->bChaosFastRun = ini.getBool("AIZA_CHAOS", "FastRun", re4t::cfg->bChaosFastRun);
         re4t::cfg->fChaosRunSpeed = ini.getFloat("AIZA_CHAOS", "RunSpeed", re4t::cfg->fChaosRunSpeed);
+        re4t::cfg->bChaosAutoFire = ini.getBool("AIZA_CHAOS", "AutoFire", re4t::cfg->bChaosAutoFire);
         re4t::cfg->bChaosFastFire = ini.getBool("AIZA_CHAOS", "FastFire", re4t::cfg->bChaosFastFire);
         re4t::cfg->fChaosFireSpeed = ini.getFloat("AIZA_CHAOS", "FireSpeed", re4t::cfg->fChaosFireSpeed);
         re4t::cfg->bChaosInfiniteAmmo = ini.getBool("AIZA_CHAOS", "InfiniteAmmo", re4t::cfg->bChaosInfiniteAmmo);
@@ -937,6 +938,7 @@ void re4t_cfg::WriteSettings(bool trainerOnly)
         ini.setBool("AIZA_CHAOS", "ShowHUD", re4t::cfg->bChaosShowHUD);
         ini.setBool("AIZA_CHAOS", "FastRun", re4t::cfg->bChaosFastRun);
         ini.setFloat("AIZA_CHAOS", "RunSpeed", re4t::cfg->fChaosRunSpeed);
+        ini.setBool("AIZA_CHAOS", "AutoFire", re4t::cfg->bChaosAutoFire);
         ini.setBool("AIZA_CHAOS", "FastFire", re4t::cfg->bChaosFastFire);
         ini.setFloat("AIZA_CHAOS", "FireSpeed", re4t::cfg->fChaosFireSpeed);
         ini.setBool("AIZA_CHAOS", "InfiniteAmmo", re4t::cfg->bChaosInfiniteAmmo);

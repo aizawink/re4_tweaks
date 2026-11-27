@@ -5,6 +5,7 @@
 #include "Game.h"
 #include "Sections.h"
 #include "Settings.h"
+#include "Chaos.h"
 #include "input.hpp"
 
 struct ADA_WEAPON_LEVEL
@@ -498,6 +499,23 @@ void re4t::init::Gameplay()
 	// Limit the Matilda to one three round burst per trigger pull
 	{
 		auto pattern = hook::pattern("E8 ? ? ? ? 85 C0 74 ? 8B 96 D8 07 00 00 8B 4A 34 E8");
+        // The first of the two existing matches is wep02 (normal handgun),
+        // as used in the earlier Aiza AutoFire Handgun patch. The second
+        // remains the upstream Matilda hook below. Preserve native ZF when OFF.
+        struct AizaWep02FireTrigger
+        {
+            void operator()(injector::reg_pack& regs)
+            {
+                const bool nativeTrigger=bio4::joyFireTrg()!=0;
+                if (aiza::ChaosNativeHandgunTrigger(nativeTrigger))
+                    regs.ef &= ~(1 << regs.zero_flag);
+                else
+                    regs.ef |= (1 << regs.zero_flag);
+            }
+        };
+        injector::MakeInline<AizaWep02FireTrigger>(pattern.count(2).get(0).get<uint32_t>(0),
+            pattern.count(2).get(0).get<uint32_t>(7));
+        spd::log()->info("[AIZA_STEP2] native wep02 trigger hook installed");
 		struct wep17_r2_set_joyFireTrig
 		{
 			void operator()(injector::reg_pack& regs)

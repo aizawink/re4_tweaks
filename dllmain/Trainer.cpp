@@ -2239,9 +2239,11 @@ void Trainer_RenderUI(int columnCount)
                 ImGui::BeginDisabled(!chaos->bChaosFastRun);
                 slider("Run multiplier", &chaos->fChaosRunSpeed, 1, 15, "%.1fx");
                 ImGui::EndDisabled();
-                toggle("BRRRT (hold Aim + Fire)", &chaos->bChaosFastFire);
+                toggle("Auto Fire (hold Aim + Fire, normal speed)", &chaos->bChaosAutoFire);
+                toggle("BRRRT (hold Aim + Fire, accelerated)", &chaos->bChaosFastFire);
                 ImGui::BeginDisabled(!chaos->bChaosFastFire);
                 slider("Fire animation multiplier", &chaos->fChaosFireSpeed, 1, 30, "%.1fx");
+                ImGui::TextWrapped("Step 2: native handgun trigger hook, other guns use existing input path. Matilda retains native burst input. F2 log: [AIZA_STEP2].");
                 ImGui::EndDisabled();
                 toggle("Infinite ammo during Chaos", &chaos->bChaosInfiniteAmmo);
                 toggle("Fast enemy animations", &chaos->bChaosEnemySpeed);

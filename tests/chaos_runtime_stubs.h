@@ -56,6 +56,9 @@ public:
     bool IsSpawnedByESL() { return valid && emListIndex_3A0!=255; }
     void matUpdate() {}
 };
+struct cItem { unsigned id_0=35; int ammo=12; int getAmmo() {return ammo;} } equippedItem;
+struct cItemMgr { cItem* m_pWep_C=&equippedItem; } itemManager;
+cItemMgr* ItemMgr=&itemManager;
 struct cObjWep { unsigned itemId_350=35; } gun;
 struct cPlWep { cObjWep* m_pWep_34=&gun; uint8_t m_ShotTimer_23=15; } plWep;
 class cEm10:public cEm {public: Vec Scale_498=Vec(1,1,1);};

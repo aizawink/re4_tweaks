@@ -247,6 +247,7 @@ public:
     bool bChaosShowHUD = true;
     bool bChaosFastRun = false;
     float fChaosRunSpeed = 5.0f;
+    bool bChaosAutoFire = false;
     bool bChaosFastFire = false;
     float fChaosFireSpeed = 12.0f;
     bool bChaosInfiniteAmmo = false;
